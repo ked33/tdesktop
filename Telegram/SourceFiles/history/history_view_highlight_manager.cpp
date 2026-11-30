@@ -93,24 +93,21 @@ ElementHighlighter::Highlight ElementHighlighter::computeHighlight(
 		const auto leaderId = leader->fullId();
 		const auto i = ranges::find(group->items, item);
 		if (i != end(group->items)) {
-			const auto index = int(i - begin(group->items));
-			if (quote.highlight.empty()) {
-				return {
-					leaderId,
-					AddGroupItemSelection({}, index),
-					quote.highlight.todoItemId,
-					quote.highlight.pollOption,
-					searchQuery,
-				};
-			} else if (const auto leaderView = _viewForItem(leader)) {
-				return {
-					leaderId,
-					leaderView->selectionFromQuote(quote),
-					quote.highlight.todoItemId,
-					quote.highlight.pollOption,
-					searchQuery,
-				};
+			const auto wholeItem = quote.highlight.empty();
+			const auto leaderView = wholeItem ? nullptr : _viewForItem(leader);
+			auto part = leaderView
+				? leaderView->selectionFromQuote(quote)
+				: TextSelection();
+			if (part.empty() && (wholeItem || searchQuery)) {
+				part = AddGroupItemSelection({}, int(i - begin(group->items)));
 			}
+			return {
+				leaderId,
+				part,
+				quote.highlight.todoItemId,
+				quote.highlight.pollOption,
+				searchQuery,
+			};
 		}
 		return {
 			leaderId,

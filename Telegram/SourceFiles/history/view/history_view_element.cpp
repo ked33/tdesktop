@@ -26,6 +26,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_session.h"
 #include "data/data_todo_list.h"
 #include "data/data_user.h"
+#include "dialogs/dialogs_search_match.h"
 #include "history/view/media/history_view_community_added.h"
 #include "history/view/media/history_view_custom_emoji.h"
 #include "history/view/media/history_view_gram_transfer.h"
@@ -80,6 +81,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_chat_style.h"
 #include "styles/style_dialogs.h"
 #include "styles/style_iv.h"
+
+#include <utility>
 
 namespace HistoryView {
 namespace {
@@ -483,38 +486,28 @@ int KeyboardStyle::minButtonWidth(
 	return session->tryResolveWindow();
 }
 
-[[nodiscard]] TextSelection ApplyModificationsFrom(
-		TextSelection result,
+[[nodiscard]] std::pair<int, int> ApplyModificationsFrom(
+		int from,
+		int till,
 		const Ui::Text::String &text) {
-	if (result.empty()) {
-		return result;
-	}
 	for (const auto &modification : text.modifications()) {
-		if (modification.position >= result.to) {
+		if (modification.position >= till) {
 			break;
 		}
-		if (modification.added) {
-			result.to += modification.added;
-		}
-		const auto shiftTo = std::min(
+		till += modification.added;
+		till -= std::min(
 			int(modification.skipped),
-			result.to - modification.position);
-		result.to -= shiftTo;
-		if (modification.position < result.from) {
-			if (modification.added) {
-				result.from += modification.added;
-			}
-			const auto shiftFrom = std::min(
+			till - modification.position);
+		if (modification.position < from) {
+			from += modification.added;
+			from -= std::min(
 				int(modification.skipped),
-				result.from - modification.position);
-			result.from -= shiftFrom;
-		} else if (modification.position == result.from) {
-			if (!modification.skipped) {
-				result.from += modification.added;
-			}
+				from - modification.position);
+		} else if (modification.position == from && !modification.skipped) {
+			from += modification.added;
 		}
 	}
-	return result;
+	return { from, till };
 }
 
 } // namespace
@@ -3470,9 +3463,16 @@ TextSelection Element::FindSelectionFromQuote(
 	}
 	const auto &original = quote.item->originalText();
 	if (quote.highlight.quoteOffset == kSearchQueryOffsetHint) {
-		return ApplyModificationsFrom(
-			FindSearchQueryHighlight(original.text, rich.text),
-			text);
+		const auto limit = std::min(text.length(), int(AllTextSelection.to) - 1);
+		return Dialogs::FindFirstSearchMatch(
+			original.text,
+			rich.text,
+			[&](int from, int till) {
+				const auto [start, end] = ApplyModificationsFrom(from, till, text);
+				return (start < end && end <= limit)
+					? TextSelection{ uint16(start), uint16(end) }
+					: TextSelection();
+			});
 	}
 	const auto length = int(original.text.size());
 	const auto qlength = int(rich.text.size());
@@ -3537,7 +3537,8 @@ TextSelection Element::FindSelectionFromQuote(
 	if (result.empty()) {
 		return {};
 	}
-	return ApplyModificationsFrom(result, text);
+	const auto [from, till] = ApplyModificationsFrom(result.from, result.to, text);
+	return { uint16(from), uint16(till) };
 }
 
 Ui::ChatPaintRichQuote Element::richSelectionFromQuote(

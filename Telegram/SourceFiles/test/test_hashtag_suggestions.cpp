@@ -447,6 +447,34 @@ void CheckFoldedSearchHighlights() {
 	}), "folded highlights preserve the original spoiler span");
 }
 
+void CheckSearchJumpHighlights() {
+	using Dialogs::FindFirstSearchMatch;
+	const auto mapRange = [](int from, int till) {
+		return (till < AllTextSelection.to)
+			? TextSelection{ uint16(from), uint16(till) }
+			: TextSelection();
+	};
+	Check(FindFirstSearchMatch(u"这是一条测试消息", u"测试", mapRange)
+		== TextSelection{ 4, 6 }, "search jump finds a Chinese substring");
+	Check(FindFirstSearchMatch(u"xdemo demo", u"demo", mapRange)
+		== TextSelection{ 6, 10 }, "search jump skips an invalid first match");
+	Check(FindFirstSearchMatch(u"测试 ＡＢＣ 测试", u"abc 测试", mapRange)
+		== TextSelection{ 0, 2 }, "search jump uses message order");
+	Check(FindFirstSearchMatch(u"测试消息", u"测试 测试消息", mapRange)
+		== TextSelection{ 0, 4 }, "search jump prefers the longer overlap");
+	Check(FindFirstSearchMatch(u"🚀 ＡＢＣ", u"abc", mapRange)
+		== TextSelection{ 3, 6 }, "search jump maps normalized UTF-16 text");
+	Check(FindFirstSearchMatch(u"测试，测试", u"测试", [](int from, int till) {
+		return from ? TextSelection{ uint16(from - 2), uint16(till - 2) }
+			: TextSelection();
+	}) == TextSelection{ 1, 3 }, "search jump skips a removed display range");
+	Check(FindFirstSearchMatch(u"demox", u"demo", mapRange).empty(),
+		"no word match leaves room for the message-level highlight");
+	const auto longText = QString(70000, QChar('x')) + u" 测试"_q;
+	Check(FindFirstSearchMatch(longText, u"测试", mapRange).empty(),
+		"search jump does not wrap a range beyond the display limit");
+}
+
 void CheckFilteredPaging() {
 	struct Source {
 		int oldestDate = 0;
@@ -740,6 +768,7 @@ int main(int argc, char *argv[]) {
 	CheckSearchQueryRules();
 	CheckSearchHighlights();
 	CheckFoldedSearchHighlights();
+	CheckSearchJumpHighlights();
 	CheckFilteredPaging();
 	CheckMatching();
 	CheckUnicode();

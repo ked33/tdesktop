@@ -621,6 +621,38 @@ void ForEachSearchMatch(QStringView text, QStringView query, Callback callback) 
 	ForEachSearchMatch(text, ParseSearchQuery(query), std::move(callback));
 }
 
+template <typename MapRange>
+[[nodiscard]] TextSelection FindFirstSearchMatch(
+		QStringView text,
+		QStringView queryText,
+		MapRange mapRange) {
+	const auto query = ParseSearchQuery(queryText);
+	if (query.empty()) {
+		return {};
+	}
+	auto context = SearchMatchDetails::TextContext(text, query);
+	auto first = TextSelection();
+	for (const auto &term : query.terms()) {
+		SearchMatchDetails::ForEachTermMatch(
+			context,
+			term,
+			0,
+			[&](int from, int length) {
+				const auto range = mapRange(from, from + length);
+				if (range.empty()) {
+					return true;
+				}
+				if (first.empty()
+					|| range.from < first.from
+					|| (range.from == first.from && range.to > first.to)) {
+					first = range;
+				}
+				return false;
+			});
+	}
+	return first;
+}
+
 [[nodiscard]] inline int HighlightSearchText(
 		TextWithEntities &text,
 		const SearchQuery &query,
