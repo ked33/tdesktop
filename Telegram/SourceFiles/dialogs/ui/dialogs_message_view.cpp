@@ -289,17 +289,10 @@ void MessageView::prepare(
 	_searchQuery = options.searchQuery.toString();
 	if (!options.searchQuery.isEmpty()) {
 		const auto start = std::min(matchFrom, int(textToCache.text.size()));
-		const auto first = options.searchQueryTerms
-			? HighlightSearchText(textToCache, *options.searchQueryTerms, start)
-			: HighlightSearchText(textToCache, options.searchQuery, start);
-		if (first >= 0) {
-			auto start = std::max(first - 15, 0);
-			if (start > 0 && textToCache.text[start].isLowSurrogate()) {
-				--start;
-			}
-			textToCache = TextWithEntities{
-				start > 0 ? kQEllipsis : QString()
-			}.append(Text::Mid(std::move(textToCache), start));
+		if (options.searchQueryTerms) {
+			HighlightSearchText(textToCache, *options.searchQueryTerms, start);
+		} else {
+			HighlightSearchText(textToCache, options.searchQuery, start);
 		}
 	} else if (!options.searchLowerText.isEmpty()) {
 		static constexpr auto kLeftShift = 15;

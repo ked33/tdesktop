@@ -653,7 +653,7 @@ template <typename MapRange>
 	return first;
 }
 
-[[nodiscard]] inline int HighlightSearchText(
+inline int HighlightSearchText(
 		TextWithEntities &text,
 		const SearchQuery &query,
 		int start = 0) {
@@ -731,7 +731,7 @@ template <typename MapRange>
 	return matches.front().from;
 }
 
-[[nodiscard]] inline int HighlightSearchText(
+inline int HighlightSearchText(
 		TextWithEntities &text,
 		QStringView query,
 		int start = 0) {
