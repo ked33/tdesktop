@@ -106,8 +106,12 @@ void LoaderMtproto::setStreamingReadRange(int64 offset, int64 amount) {
 void LoaderMtproto::load(int64 offset) {
 	crl::on_main(this, [=] {
 		if (_downloader) {
+			const auto weak = base::make_weak(this);
 			auto bytes = _downloader->readLoadedPart(offset);
-			if (!bytes.isEmpty()) {
+			if (!weak) {
+				// A failed read-back can destroy the reader owning this loader.
+				return;
+			} else if (!bytes.isEmpty()) {
 				cancelForOffset(offset);
 				if (_diagnostics) {
 					_diagnostics->reused(bytes.size());
@@ -117,6 +121,7 @@ void LoaderMtproto::load(int64 offset) {
 			}
 		}
 		if (haveSentRequestForOffset(offset)) {
+			_sentPriorities[offset] = _requested.priority();
 			return;
 		} else if (_requested.add(offset)) {
 			if (_diagnostics) {
@@ -160,6 +165,7 @@ void LoaderMtproto::stop() {
 		cancelAllRequests();
 		_requested.clear();
 		clearStats();
+		_sentPriorities.clear();
 		removeFromQueue();
 		_owner->removeStreamingDemand(this);
 	});
@@ -199,6 +205,7 @@ void LoaderMtproto::cancelForSeek(int64 offset) {
 }
 
 void LoaderMtproto::cancelForOffset(int64 offset) {
+	_sentPriorities.remove(offset);
 	if (haveSentRequestForOffset(offset)) {
 		finishStats(offset, 0);
 		if (_diagnostics) {
@@ -207,6 +214,8 @@ void LoaderMtproto::cancelForOffset(int64 offset) {
 		cancelRequestForOffset(offset);
 		if (!_requested.empty()) {
 			addToQueueWithPriority();
+		} else {
+			api().session().downloader().checkSendNextAfterSuccess(dcId());
 		}
 	} else if (_requested.remove(offset)) {
 		if (_diagnostics) {
@@ -247,36 +256,38 @@ bool LoaderMtproto::readyToRequest() const {
 }
 
 int64 LoaderMtproto::takeNextRequestOffset() {
-	auto offset = std::optional<int64>();
+	auto entry = std::optional<PriorityQueue::Entry>();
 	if (GetEnhancedInt(u"net_download_speed_boost"_q) == 6
 		&& !premiumSession()) {
 		const auto lock = std::lock_guard(_readStallMutex);
 		const auto required = _readStall.firstRequired(
 			_requested.valuesInRange(0, size()),
 			kPartSize);
-		if (required && _requested.remove(*required)) {
-			offset = *required;
+		if (required) {
+			entry = _requested.take(*required);
 		}
 	}
-	if (!offset) {
-		offset = _requested.take();
+	if (!entry) {
+		entry = _requested.take();
 	}
-	Assert(offset.has_value());
+	Assert(entry.has_value());
+	const auto offset = entry->value;
+	_sentPriorities[offset] = entry->priority;
 
 	const auto time = crl::now();
 	if (!_firstRequestStart) {
 		_firstRequestStart = time;
 	}
-	_stats.push_back({ .start = time, .offset = *offset });
+	_stats.push_back({ .start = time, .offset = offset });
 	if (!_statsTimer.isActive()) {
 		_statsTimer.callOnce(kCheckStatsInterval);
 	}
 	if (_diagnostics) {
-		_diagnostics->dispatched(*offset);
+		_diagnostics->dispatched(offset);
 	}
 
-	Ensures(offset.has_value());
-	return *offset;
+	Ensures(entry.has_value());
+	return offset;
 }
 
 bool LoaderMtproto::feedPart(int64 offset, const QByteArray &bytes) {
@@ -289,6 +300,7 @@ bool LoaderMtproto::feedPart(int64 offset, const QByteArray &bytes) {
 		_diagnostics->received(offset, bytes.size());
 	}
 	finishStats(offset, bytes.size());
+	_sentPriorities.remove(offset);
 	_parts.fire({ offset, bytes });
 	return true;
 }
@@ -317,8 +329,19 @@ void LoaderMtproto::clearStats() {
 	setStreamingReadRange(-1, 0);
 }
 
+void LoaderMtproto::requeueOffset(int64 offset) {
+	finishStats(offset, 0);
+	const auto priority = _sentPriorities.take(offset);
+	_requested.add(offset, priority.value_or(_requested.priority()));
+}
+
 void LoaderMtproto::cancelOnFail() {
 	clearStats();
+	_sentPriorities.erase(
+		ranges::remove_if(_sentPriorities, [&](const auto &entry) {
+			return !haveSentRequestForOffset(entry.first);
+		}),
+		end(_sentPriorities));
 	_parts.fire({ LoadedPart::kFailedOffset });
 }
 

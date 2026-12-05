@@ -68,6 +68,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/history_view_list_widget.h"
 #include "history/view/history_view_reaction_preview.h"
 #include "history/view/history_view_schedule_box.h"
+#include "history/view/history_view_visit_actions.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "history/history_item_components.h"
@@ -130,6 +131,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/ui_utility.h"
 #include "window/window_controller.h"
 #include "window/window_peer_menu.h"
+#include "window/window_peer_menu_contact.h"
 #include "window/window_session_controller.h"
 
 #include "styles/style_chat.h"
@@ -214,39 +216,45 @@ constexpr auto kBotApiChannelPrefix = uint64(1000000000000);
 class ContextMenuShortcutFilter final : public QObject {
 public:
 	ContextMenuShortcutFilter(
-		not_null<Ui::Menu::Menu*> menu,
-		not_null<QAction*> action,
-		Qt::Key key)
-	: QObject(action)
-	, _menu(menu)
-	, _action(action)
-	, _key(key) {
-	}
+		not_null<Ui::PopupMenu*> menu,
+		not_null<Ui::Menu::ItemBase*> action,
+		Qt::Key key);
 
-	bool eventFilter(QObject *watched, QEvent *event) override {
-		if (watched == nullptr || event->type() != QEvent::KeyPress) {
-			return false;
-		}
-		const auto keyEvent = static_cast<QKeyEvent*>(event);
-		const auto modifiers = keyEvent->modifiers() & ~Qt::KeypadModifier;
-		if (keyEvent->isAutoRepeat()
-			|| modifiers != Qt::NoModifier
-			|| keyEvent->key() != _key
-			|| !_action->isEnabled()) {
-			return false;
-		}
-		if (const auto item = _menu->itemForAction(_action)) {
-			item->setClicked(Ui::Menu::TriggeredSource::Keyboard);
-			return true;
-		}
-		return false;
-	}
+	bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
-	const not_null<Ui::Menu::Menu*> _menu;
-	const not_null<QAction*> _action;
+	const not_null<Ui::PopupMenu*> _menu;
+	const not_null<Ui::Menu::ItemBase*> _action;
 	const Qt::Key _key;
+
 };
+
+ContextMenuShortcutFilter::ContextMenuShortcutFilter(
+		not_null<Ui::PopupMenu*> menu,
+		not_null<Ui::Menu::ItemBase*> action,
+		Qt::Key key)
+: QObject(action)
+, _menu(menu)
+, _action(action)
+, _key(key) {
+}
+
+bool ContextMenuShortcutFilter::eventFilter(QObject *watched, QEvent *event) {
+	if (watched == nullptr || event->type() != QEvent::KeyPress) {
+		return false;
+	}
+	const auto keyEvent = static_cast<QKeyEvent*>(event);
+	const auto modifiers = keyEvent->modifiers() & ~Qt::KeypadModifier;
+	if (keyEvent->isAutoRepeat()
+		|| modifiers != Qt::NoModifier
+		|| keyEvent->key() != _key
+		|| !_action->isEnabled()
+		|| !ranges::contains(_menu->menu()->items(), _action)) {
+		return false;
+	}
+	_action->setClicked(Ui::Menu::TriggeredSource::Keyboard);
+	return true;
+}
 
 } // namespace
 
@@ -379,11 +387,11 @@ bool ContextMenuCopyShortcut(const QString &text) {
 
 void ApplyContextMenuShortcut(
 		not_null<Ui::PopupMenu*> menu,
-		not_null<QAction*> action,
+		not_null<Ui::Menu::ItemBase*> action,
 		Qt::Key key) {
 	action->setText(action->text() + u"\t"_q + QChar(int(key)));
 	const auto filter = new ContextMenuShortcutFilter(
-		menu->menu(),
+		menu,
 		action,
 		key);
 	menu->installEventFilter(filter);
@@ -525,10 +533,7 @@ public:
 		const style::icon *icon,
 		const style::icon *iconOver)
 	: ItemBase(parent, st)
-	, _dummyAction(Ui::Menu::CreateAction(
-		parent,
-		text1,
-		std::move(callback)))
+
 	, _st(st)
 	, _icon(icon)
 	, _iconOver(iconOver)
@@ -537,6 +542,8 @@ public:
 		+ _st.itemStyle.font->height
 		+ st::ttlItemTimerFont->height
 		+ st::ttlItemPadding.bottom()) {
+		setText(text1);
+		setActionTriggered(std::move(callback));
 		setAcceptBoth(true);
 		fitToMenuWidth();
 
@@ -552,10 +559,6 @@ public:
 
 	[[nodiscard]] bool isEnabled() const override {
 		return true;
-	}
-
-	[[nodiscard]] not_null<QAction*> action() const override {
-		return _dummyAction;
 	}
 
 	void handleKeyPress(not_null<QKeyEvent*> e) override {
@@ -644,7 +647,6 @@ private:
 		update();
 	}
 
-	const not_null<QAction*> _dummyAction;
 	const style::Menu &_st;
 	const style::icon *_icon;
 	const style::icon *_iconOver;
@@ -652,6 +654,7 @@ private:
 	QString _text2;
 	int _textWidth1 = 0;
 	const int _height;
+
 };
 
 /*
@@ -708,7 +711,7 @@ void TwoTextAction::mouseReleaseEvent(QMouseEvent *e) {
 }
 
 [[nodiscard]] int RateTranscribeInsertIndex(not_null<Ui::PopupMenu*> menu) {
-	const auto &actions = menu->actions();
+	const auto &actions = menu->items();
 	if (actions.empty()) {
 		return 0;
 	}
@@ -1175,9 +1178,6 @@ public:
 		const style::Menu &st,
 		Fn<void()> callback);
 
-	bool isEnabled() const override;
-	not_null<QAction*> action() const override;
-
 	void handleKeyPress(not_null<QKeyEvent*> e) override;
 
 private:
@@ -1191,7 +1191,6 @@ private:
 	void resizeToMenuWidth(int width);
 	void paint(Painter &p);
 
-	const not_null<QAction*> _dummyAction;
 	const style::Menu &_st;
 
 	Ui::Text::String _text;
@@ -1207,7 +1206,6 @@ RevertAction::RevertAction(
 	const style::Menu &st,
 	Fn<void()> callback)
 : ItemBase(parent, st)
-, _dummyAction(new QAction(parent))
 , _st(st) {
 	setAcceptBoth(true);
 	prepare();
@@ -1303,14 +1301,6 @@ void RevertAction::paint(Painter &p) {
 		st::ttlItemPadding.top() + _st.itemStyle.font->height,
 		_aboutWidth,
 		width());
-}
-
-bool RevertAction::isEnabled() const {
-	return true;
-}
-
-not_null<QAction*> RevertAction::action() const {
-	return _dummyAction;
 }
 
 QPoint RevertAction::prepareRippleStartPosition() const {
@@ -1559,7 +1549,8 @@ void AddDocumentActions(
 
 void AddPostLinkAction(
 		not_null<Ui::PopupMenu*> menu,
-		const ContextMenuRequest &request) {
+		const ContextMenuRequest &request,
+		not_null<ListWidget*> list) {
 	if (!GetEnhancedBool("show_message_context_copy_link")) {
 		return;
 	}
@@ -1573,11 +1564,13 @@ void AddPostLinkAction(
 		&& !request.link->copyToClipboardContextItemText().isEmpty()) {
 		return;
 	}
+	const auto itemId = item->fullId();
 	AddPostLinkAction(
 		menu,
 		request.navigation->parentController(),
 		item,
-		(request.view ? request.view->context() : Context::History));
+		(request.view ? request.view->context() : Context::History),
+		[=] { ReportVisitPostLinkCopy(list, itemId); });
 }
 
 MessageIdsList ExtractIdsList(const SelectedItems &items) {
@@ -2831,8 +2824,8 @@ void AddMessageActions(
 		not_null<Ui::PopupMenu*> menu,
 		const ContextMenuRequest &request,
 		not_null<ListWidget*> list) {
-	const auto before = menu->actions().size();
-	AddPostLinkAction(menu, request);
+	const auto before = menu->items().size();
+	AddPostLinkAction(menu, request, list);
 	const auto item = request.item;
 	const auto viewMedia = request.view ? request.view->media() : nullptr;
 	const auto viewDocument = viewMedia ? viewMedia->getDocument() : nullptr;
@@ -2852,7 +2845,7 @@ void AddMessageActions(
 		item,
 		document,
 		list->controller(),
-		(menu->actions().size() > before));
+		(menu->items().size() > before));
 	AddMsgsFromUserAction(menu, request, list);
 	AddForwardAction(menu, request, list);
 	AddRepeaterAction(menu, request, list);
@@ -3083,26 +3076,23 @@ void EditTagBox(
 		not_null<Window::SessionController*> controller) {
 	const auto parent = menu->menu();
 	const auto user = std::make_shared<UserData*>(nullptr);
-	const auto action = Ui::Menu::CreateAction(
+	auto result = base::make_unique_q<Ui::Menu::Action>(
 		parent,
+		st::whoSentItem,
 		tr::lng_contacts_loading(tr::now),
-		[=] { if (*user) { controller->showPeerInfo(*user); } });
-	action->setDisabled(true);
-	auto lifetime = LookupMessageAuthor(
+		[=] { if (*user) { controller->showPeerInfo(*user); } },
+		nullptr,
+		nullptr);
+	const auto action = result.get();
+	action->setEnabled(false);
+	LookupMessageAuthor(
 		item
 	) | rpl::on_next([=](not_null<UserData*> author) {
 		action->setText(
 			tr::lng_context_sent_by(tr::now, lt_user, author->name()));
-		action->setDisabled(false);
+		action->setEnabled(true);
 		*user = author;
-	});
-	auto result = base::make_unique_q<Ui::Menu::Action>(
-		menu->menu(),
-		st::whoSentItem,
-		action,
-		nullptr,
-		nullptr);
-	result->lifetime().add(std::move(lifetime));
+	}, result->lifetime());
 	return result;
 }
 
@@ -3112,7 +3102,8 @@ void AddPostLinkAction(
 		not_null<Ui::PopupMenu*> menu,
 		not_null<Window::SessionController*> controller,
 		not_null<HistoryItem*> item,
-		Context context) {
+		Context context,
+		Fn<void()> copied) {
 	if (!GetEnhancedBool("show_message_context_copy_link")
 		|| !item->hasDirectLink()
 		|| IsAnchoredEphemeral(item)) {
@@ -3124,12 +3115,15 @@ void AddPostLinkAction(
 		base::make_unique_q<Ui::Menu::Action>(
 			menu->menu(),
 			menu->st().menu,
-			Ui::Menu::CreateAction(
-				menu->menu(),
-				(item->history()->peer->isMegagroup()
-					? tr::lng_context_copy_message_link
-					: tr::lng_context_copy_post_link)(tr::now),
-				[=] { CopyPostLink(controller, itemId, context); }),
+			(item->history()->peer->isMegagroup()
+				? tr::lng_context_copy_message_link
+				: tr::lng_context_copy_post_link)(tr::now),
+			[=] {
+				CopyPostLink(controller, itemId, context);
+				if (copied) {
+					copied();
+				}
+			},
 			&st::menuIconLink,
 			&st::menuIconLink)), Qt::Key_C);
 }
@@ -3170,13 +3164,10 @@ void InsertPollMenuLabel(
 		std::move(text));
 	label->setAttribute(Qt::WA_TransparentForMouseEvents);
 	menu->insertAction(0, std::move(label));
-	const auto sepAction = new QAction(menu->menu());
-	sepAction->setSeparator(true);
 	auto separator = base::make_unique_q<Ui::Menu::Separator>(
 		menu->menu(),
 		menu->st().menu,
-		separatorSt,
-		sepAction);
+		separatorSt);
 	menu->insertAction(1, std::move(separator));
 }
 
@@ -3364,6 +3355,27 @@ void FillContextMenuItems(
 		if (const auto contact = itemMedia
 			? itemMedia->sharedContact()
 			: nullptr) {
+			if (view->data()->allowsForward()
+				&& !list->hasCopyRestriction(view->data())
+				&& !contact->vcard.isEmpty()) {
+				const auto share = [=] {
+					const auto item = owner->message(itemId);
+					const auto media = item
+						? item->media()
+						: nullptr;
+					const auto card = media
+						? media->sharedContact()
+						: nullptr;
+					if (card) {
+						PeerMenuShareContactBox(
+							list->controller(),
+							*card);
+					}
+				};
+				result->addAction(
+					tr::lng_info_share_contact(tr::now),
+					share);
+			}
 			const auto phone = contact->phoneNumber;
 			result->addAction(tr::lng_profile_copy_phone(tr::now), [=] {
 				QGuiApplication::clipboard()->setText(phone);
@@ -3437,7 +3449,7 @@ void FillContextMenuItems(
 	AddMessageActions(result, request, list);
 	AddRateTranscribeAction(result, item);
 
-	const auto wasAmount = result->actions().size();
+	const auto wasAmount = result->items().size();
 	const auto textItem = (view && view->textItem()) ? view->textItem() : item;
 	if (textItem) {
 		AddEmojiPacksAction(
@@ -3447,7 +3459,7 @@ void FillContextMenuItems(
 			list->controller());
 	}
 	if (item) {
-		const auto added = (result->actions().size() > wasAmount);
+		const auto added = (result->items().size() > wasAmount);
 		AddSelectRestrictionAction(result, item, !added);
 	}
 }
@@ -3556,25 +3568,23 @@ void AddMessageDetailsAction(
 		const auto fallbackDocument = document;
 		const auto insertIndex = std::min<int>(
 			afterCopyLink ? 1 : 0,
-			int(menu->actions().size()));
+			int(menu->items().size()));
 		const auto addAction = [&](const QString &text, auto handler) {
 			const auto action = menu->insertAction(
 				insertIndex,
 				base::make_unique_q<Ui::Menu::Action>(
 					menu->menu(),
 					menu->st().menu,
-					Ui::Menu::CreateAction(
-						menu->menu(),
-						text,
-						[=] {
-							const auto resolvedItem = controller->session().data().message(itemId);
-							const auto resolvedDocument = fallbackDocument
-								? fallbackDocument
-								: (resolvedItem && resolvedItem->media())
-								? resolvedItem->media()->document()
-								: nullptr;
-							handler(resolvedItem, resolvedDocument);
-						}),
+					text,
+					[=] {
+						const auto resolvedItem = controller->session().data().message(itemId);
+						const auto resolvedDocument = fallbackDocument
+							? fallbackDocument
+							: (resolvedItem && resolvedItem->media())
+							? resolvedItem->media()->document()
+							: nullptr;
+						handler(resolvedItem, resolvedDocument);
+					},
 					&st::menuIconLink,
 					&st::menuIconLink));
 			return action;
@@ -4393,10 +4403,8 @@ void ShowTagMenu(
 	(*menu)->addAction(base::make_unique_q<Ui::Menu::Action>(
 		(*menu)->menu(),
 		st::menuWithIconsAttention,
-		Ui::Menu::CreateAction(
-			(*menu)->menu(),
-			tr::lng_context_remove_tag(tr::now),
-			removeTag),
+		tr::lng_context_remove_tag(tr::now),
+		removeTag,
 		&st::menuIconTagRemoveAttention,
 		&st::menuIconTagRemoveAttention));
 

@@ -345,7 +345,8 @@ def test_source_structure() -> None:
 		(
 			"mode == ReadMode::Required" in fill
 			and "_readStall.firstRequired(" in loader
-			and "required && _requested.remove(*required)" in loader,
+			and "entry = _requested.take(*required);" in loader
+			and "_sentPriorities[offset] = entry->priority;" in loader,
 			"dispatch selects the current blocking read before speculative offsets",
 		),
 		(

@@ -2381,7 +2381,8 @@ void Panel::showStickedTooltip() {
 		&& callReady
 		&& _mute
 		&& !_call->mutedByAdmin()
-		&& !_window->topShownLayer()) {
+		&& !_window->topShownLayer()
+		&& !MicrophonePermissionUndecided()) {
 		if (_stickedTooltipClose) {
 			// Showing already.
 			return;

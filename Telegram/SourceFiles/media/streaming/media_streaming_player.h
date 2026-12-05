@@ -69,6 +69,8 @@ public:
 	[[nodiscard]] uint64 diagnosticId() const;
 	[[nodiscard]] bool smartStreamingEnabled() const;
 	[[nodiscard]] QSize videoSize() const;
+	[[nodiscard]] crl::time videoPosition() const;
+	[[nodiscard]] std::optional<int64> frameStepAnchor(FrameSeek direction) const;
 	[[nodiscard]] QImage frame(
 		const FrameRequest &request,
 		const Instance *instance = nullptr) const;
@@ -254,6 +256,7 @@ private:
 	Stage _stage = Stage::Uninitialized;
 	std::optional<Error> _lastFailure;
 	bool _pausedByUser = false;
+	bool _resumeAfterFrameSeek = false;
 	bool _pausedByWaitingForData = false;
 	bool _waitingForStartupBuffer = false;
 	bool _startupBufferForSeek = false;

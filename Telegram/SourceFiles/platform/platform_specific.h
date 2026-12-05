@@ -75,6 +75,12 @@ void LaunchMaps(const Data::LocationPoint &point, Fn<void()> fail);
 [[nodiscard]] QString LocalizedCurrencyName(
 	const QString &currency,
 	const QString &languageId);
+struct CoreCounts {
+	int physical = 0;
+	int performance = 0;
+};
+[[nodiscard]] CoreCounts CountCores();
+[[nodiscard]] std::vector<QString> KeyboardLanguages();
 
 struct ProcessMemory {
 	uint64 workingSet = 0;

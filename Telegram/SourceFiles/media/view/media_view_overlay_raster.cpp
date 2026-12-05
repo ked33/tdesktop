@@ -301,7 +301,7 @@ void OverlayWidget::RendererSW::paintTransformedImage(
 		int rotation,
 		Qt::Orientations flip,
 		const QRectF &sourceRect) {
-	PainterHighQualityEnabler hq(*_p);
+	auto hq = PainterHighQualityEnabler(*_p);
 	if (flip) {
 		_p->save();
 		const auto center = QPointF(
@@ -455,7 +455,7 @@ void OverlayWidget::RendererSW::validateOverControlImage() {
 	_overControlImage.fill(Qt::transparent);
 
 	Painter p(&_overControlImage);
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	p.setPen(Qt::NoPen);
 	auto color = OverBackgroundColor();
 	color.setAlpha(alpha);

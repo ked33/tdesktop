@@ -43,6 +43,7 @@ class PhotoMedia;
 struct DrawToReplyRequest;
 struct SendError;
 struct ComposeStash;
+struct LocalDraftAddition;
 } // namespace Data
 
 namespace SendMenu {
@@ -121,6 +122,7 @@ class TopBarWidget;
 class PaysStatus;
 class ContactStatus;
 class BusinessBotStatus;
+class ChannelBarButton;
 class Element;
 class PinnedTracker;
 class TranslateBar;
@@ -177,6 +179,7 @@ public:
 	void windowShown();
 	[[nodiscard]] bool markingMessagesRead() const;
 	[[nodiscard]] bool markingContentsRead() const;
+	[[nodiscard]] bool countingReads() const;
 	bool skipItemRepaint();
 	void checkActivation();
 
@@ -418,6 +421,7 @@ private:
 	bool cornerButtonsUnreadMayBeShown() override;
 	bool cornerButtonsHas(HistoryView::CornerButtonType type) override;
 
+	[[nodiscard]] bool historyShown() const;
 	[[nodiscard]] bool checkSendPayment(
 		int messagesCount,
 		Api::SendOptions options,
@@ -478,7 +482,8 @@ private:
 		TextWithTags textWithTags,
 		bool useWebPageDraft,
 		Api::SendOptions options,
-		Fn<void()> done);
+		Fn<void()> done,
+		bool fromField = false);
 	void sendRichDraft(
 		std::shared_ptr<const Iv::RichPage> page,
 		Api::SendOptions options);
@@ -768,6 +773,8 @@ private:
 	[[nodiscard]] bool isComposeBoxOpen() const;
 	[[nodiscard]] bool hasEditDraft() const;
 	[[nodiscard]] bool bypassNormalDraftHandling() const;
+	[[nodiscard]] bool localDraftHeld() const;
+	void applyLocalDraftAddition(const Data::LocalDraftAddition &addition);
 	[[nodiscard]] bool shouldShowRichDraftPreview() const;
 	void clearRichDraft();
 	void migrateFieldToRichEditor();
@@ -982,14 +989,15 @@ private:
 
 	const std::shared_ptr<Ui::SendButton> _send;
 	rpl::event_stream<bool> _sendLockBadge;
+	base::Timer _slowmodeLabelTimer;
 	HistoryView::Controls::ComposeAiButton * const _aiButton = nullptr;
 	Ui::IconButton * const _sendAsFile = nullptr;
 	Ui::IconButton * const _expand = nullptr;
 	Ui::IconButton * const _discardRichDraft = nullptr;
 	object_ptr<Ui::FlatButton> _unblock;
 	object_ptr<Ui::FlatButton> _botStart;
-	object_ptr<Ui::FlatButton> _joinChannel;
-	object_ptr<Ui::FlatButton> _muteUnmute;
+	object_ptr<HistoryView::ChannelBarButton> _joinChannel;
+	object_ptr<HistoryView::ChannelBarButton> _muteUnmute;
 	object_ptr<Ui::FlatButton> _discuss;
 	QPointer<Ui::IconButton> _giftToChannel;
 	QPointer<Ui::IconButton> _directMessage;
@@ -1066,6 +1074,7 @@ private:
 
 	crl::time _saveDraftStart = 0;
 	bool _saveDraftText = false;
+	bool _draftHeldByRecording = false;
 	base::Timer _saveDraftTimer;
 	base::Timer _saveCloudDraftTimer;
 	rpl::lifetime _threadFieldVisibleLifetime;

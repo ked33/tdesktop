@@ -749,7 +749,7 @@ void PaintRow(
 				availableWidth,
 				context.width,
 				color,
-				context.paused)) {
+				context.now)) {
 			auto &cache = thread->cloudDraftTextCache();
 			if (cache.isEmpty()) {
 				using namespace TextUtilities;
@@ -958,6 +958,7 @@ void PaintRow(
 			.customEmojiRepaint = customEmojiRepaint,
 			.now = context.now,
 			.paused = context.paused,
+			.spam = (history && history->peer->isSpamMarked()),
 		});
 		rectForName.setWidth(rectForName.width() - badgeWidth);
 	};

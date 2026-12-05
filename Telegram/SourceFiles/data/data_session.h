@@ -420,6 +420,7 @@ public:
 	void requestItemResize(
 		not_null<const HistoryItem*> item,
 		std::source_location source = std::source_location::current());
+	void requestVoiceMessagesResize();
 	[[nodiscard]] rpl::producer<not_null<const HistoryItem*>> itemResizeRequest() const;
 	void requestViewResize(
 		not_null<ViewElement*> view,

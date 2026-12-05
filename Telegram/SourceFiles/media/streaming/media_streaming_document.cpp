@@ -416,14 +416,24 @@ void Document::handleError(Error &&error) {
 			.arg(_document->inappPlaybackFailed()));
 	}
 	if (_document) {
-		if (error == Error::OpenFailed) {
+		const auto failedVideo = (error == Error::NotStreamable)
+			&& (_document->isVideoFile() || _document->isAnimation());
+		if (error == Error::NotStreamable) {
+			_document->setNotSupportsStreaming();
+		} else if (error == Error::OpenFailed) {
 			_document->setInappPlaybackFailed();
-		} else if (error == Error::LoadFailed) {
+		}
+		if (failedVideo || error == Error::LoadFailed) {
 			// The reader keeps its error, so a retry needs a new one.
 			_document->owner().streaming().forgetFailed(
 				_document,
 				this,
-				_reader);
+				_reader,
+				failedVideo && !_document->loading());
+			if (failedVideo) {
+				_radial.stop(anim::type::instant);
+				_document->owner().requestDocumentViewRepaint(_document);
+			}
 		}
 	} else if (_photo) {
 		if (error == Error::NotStreamable || error == Error::OpenFailed) {

@@ -79,7 +79,6 @@ void SaveValidVideoInformation(
 	to.realSize = from.realSize;
 	to.cover = std::move(from.cover);
 	to.rotation = from.rotation;
-	to.fps = from.fps;
 	to.alpha = from.alpha;
 }
 
@@ -334,7 +333,9 @@ bool Player::fileReady(
 		.arg(PlaybackDebugBoostLevel()));
 
 	const auto mode = _options.mode;
+	const auto stepping = (_options.frameSeek != FrameSeek::None);
 	if ((mode != Mode::Audio && mode != Mode::Both)
+		|| stepping
 		|| audio.duration == kDurationUnavailable) {
 		audio = Stream();
 	}
@@ -386,8 +387,10 @@ bool Player::fileReady(
 		_audioId = AudioMsgId();
 	}
 	if (video.codec) {
+		auto videoOptions = _options;
+		videoOptions.loop = _options.loop && !stepping;
 		_video = std::make_unique<VideoTrack>(
-			_options,
+			videoOptions,
 			std::move(video),
 			_audioId,
 			ready,
@@ -558,7 +561,7 @@ void Player::fileProcessEndOfFile() {
 }
 
 bool Player::fileReadMore() {
-	if (_options.loop && _readTillEnd) {
+	if (_options.loop && _readTillEnd && _options.frameSeek == FrameSeek::None) {
 		const auto duration = computeTotalDuration();
 		if (duration == kDurationUnavailable) {
 			LOG(("Streaming Error: "
@@ -702,6 +705,10 @@ void Player::provideStartInformation() {
 			|| generation != _trackGeneration.load(std::memory_order_acquire)) {
 			return;
 		}
+		if (_resumeAfterFrameSeek) {
+			resume();
+			return;
+		}
 		if (_waitingForStartupBuffer) {
 			_updates.fire({ WaitingForData{ true } });
 		}
@@ -826,6 +833,10 @@ bool Player::trySoftSeek(
 		|| _lastFailure
 		|| !options.seekable
 		|| options.sequentialOpen
+		|| options.frameSeek != FrameSeek::None
+		|| options.videoSeekPts
+		|| _options.frameSeek != FrameSeek::None
+		|| _options.videoSeekPts
 		|| options.loop
 		|| (options.mode != _options.mode)
 		|| (options.hwAllowed != _options.hwAllowed)
@@ -1008,6 +1019,7 @@ bool Player::tryJoinSoftSeek(
 void Player::play(const PlaybackOptions &options) {
 	Expects(options.speed >= kSpeedMin && options.speed <= kSpeedMax);
 	Expects(options.volume >= 0. && options.volume <= 1.);
+	Expects(options.frameSeek == FrameSeek::None || options.videoSeekPts);
 
 	// Looping video with audio is not supported for now.
 	Expects(!options.loop || (options.mode != Mode::Both));
@@ -1062,6 +1074,10 @@ void Player::play(const PlaybackOptions &options) {
 		.arg(PlaybackDebugBoostLevel())
 		.arg(qlonglong(loadInAdvanceFor()))
 		.arg(qlonglong(waitingForDataBuffer())));
+	auto seekPts = _options.videoSeekPts;
+	if (seekPts && _options.frameSeek == FrameSeek::Backward) {
+		--*seekPts;
+	}
 	_file->start(delegate(), {
 		.position = _options.position,
 		.durationOverride = options.durationOverride,
@@ -1069,6 +1085,7 @@ void Player::play(const PlaybackOptions &options) {
 		.hwAllow = (_options.sequentialOpen ? false : _options.hwAllowed),
 		.sequentialOpen = _options.sequentialOpen,
 		.trackGeneration = trackGeneration,
+		.videoSeekPts = seekPts,
 	});
 }
 
@@ -1159,6 +1176,7 @@ crl::time Player::computeVideoDuration() const {
 void Player::pause() {
 	Expects(active());
 
+	_resumeAfterFrameSeek = false;
 	_pausedByUser = true;
 	_file->setSmartStreamingBufferPressure(false);
 	updateSmartStreamingPlaybackRate();
@@ -1169,6 +1187,18 @@ void Player::pause() {
 void Player::resume() {
 	Expects(active());
 
+	if (_options.frameSeek != FrameSeek::None) {
+		if (!ready()) {
+			_resumeAfterFrameSeek = true;
+			return;
+		}
+		auto options = _options;
+		options.frameSeek = FrameSeek::None;
+		options.position = videoPosition();
+		options.videoSeekPts = _video->framePts();
+		play(options);
+		return;
+	}
 	_pausedByUser = false;
 	_file->setSmartStreamingBufferPressure(_pausedByWaitingForData);
 	updateSmartStreamingPlaybackRate();
@@ -1435,6 +1465,7 @@ void Player::stop(bool stillActive) {
 	invalidate_weak_ptrs(&_sessionGuard);
 	_pausedByUser = _pausedByWaitingForData = _paused = false;
 	clearFrameRenderSchedule();
+	_resumeAfterFrameSeek = false;
 	_audioFinished = false;
 	_videoFinished = false;
 	_pauseReading = false;
@@ -1464,7 +1495,7 @@ bool Player::buffering() const {
 }
 
 bool Player::paused() const {
-	return _pausedByUser && active();
+	return _pausedByUser && !_resumeAfterFrameSeek && active();
 }
 
 bool Player::finished() const {
@@ -1550,6 +1581,31 @@ bool Player::smartStreamingEnabled() const {
 
 QSize Player::videoSize() const {
 	return _information.video.size;
+}
+
+crl::time Player::videoPosition() const {
+	const auto position = _information.video.state.position;
+	const auto duration = _information.video.state.duration;
+	return (_options.loop && position != kTimeUnknown && duration > 0)
+		? (position % duration)
+		: position;
+}
+
+std::optional<int64> Player::frameStepAnchor(FrameSeek direction) const {
+	if (!ready() || !_video || !_options.seekable) {
+		return std::nullopt;
+	}
+	const auto pts = _video->framePts();
+	if (pts == kTimeUnknown) {
+		return std::nullopt;
+	}
+	if (_options.frameSeek == direction && _options.videoSeekPts) {
+		const auto anchor = *_options.videoSeekPts;
+		if ((direction == FrameSeek::Backward) ? (pts >= anchor) : (pts <= anchor)) {
+			return std::nullopt;
+		}
+	}
+	return pts;
 }
 
 QImage Player::frame(

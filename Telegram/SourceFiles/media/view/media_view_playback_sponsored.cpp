@@ -258,6 +258,7 @@ class PlaybackSponsored::Message final : public Ui::RpWidget {
 public:
 	Message(
 		QWidget *parent,
+		not_null<Main::Session*> session,
 		std::shared_ptr<ChatHelpers::Show> show,
 		const Data::SponsoredMessage &data,
 		rpl::producer<crl::time> allowCloseAt);
@@ -315,11 +316,12 @@ private:
 
 PlaybackSponsored::Message::Message(
 	QWidget *parent,
+	not_null<Main::Session*> session,
 	std::shared_ptr<ChatHelpers::Show> show,
 	const Data::SponsoredMessage &data,
 	rpl::producer<crl::time> allowCloseAt)
 : RpWidget(parent)
-, _session(&data.history->session())
+, _session(session)
 , _show(std::move(show))
 , _data(data)
 , _aboutSt(PrepareAboutStyle())
@@ -495,7 +497,7 @@ int PlaybackSponsored::Message::resizeGetHeight(int newWidth) {
 void PlaybackSponsored::Message::populate() {
 	const auto &from = _data.from;
 	const auto photo = from.photoId
-		? _data.history->owner().photo(from.photoId).get()
+		? _session->data().photo(from.photoId).get()
 		: nullptr;
 	if (photo) {
 		_photo = photo->createMediaView();

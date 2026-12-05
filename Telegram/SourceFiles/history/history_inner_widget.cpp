@@ -402,7 +402,10 @@ HistoryInner::HistoryInner(
 , _migrated(history->migrateFrom())
 , _translateTracker(std::make_unique<HistoryView::TranslateTracker>(history))
 , _readMetricsTracker(std::make_unique<HistoryView::ReadMetricsTracker>(
-	_peer))
+	&_peer->session(),
+	[surface = HistoryView::ChatReadSurface(_peer)](not_null<HistoryItem*>) {
+		return Api::ReadMetricTag{ .surface = surface };
+	}))
 , _pathGradient(
 	HistoryView::MakePathShiftGradient(
 		controller->chatStyle(),
@@ -455,6 +458,7 @@ HistoryInner::HistoryInner(
 	) | rpl::on_next([=] {
 		registerReadMetricsActivity();
 	}, lifetime());
+	_readMetricsTracker->registerActivity(); // Opening counts.
 	_controller->gifPauseLevelChanged(
 	) | rpl::on_next([=] {
 		if (!elementAnimationsPaused()) {
@@ -1608,9 +1612,7 @@ void HistoryInner::startEffectOnRead(not_null<HistoryItem*> item) {
 void HistoryInner::paintEvent(QPaintEvent *e) {
 	const auto overlapped = _controller->contentOverlapped(this, e);
 	const auto pendingResized = hasPendingResizedItems();
-	_readMetricsTracker->setScreenActive(!overlapped
-		&& !pendingResized
-		&& _widget->markingContentsRead());
+	refreshReadMetricsScreen();
 	if (overlapped || pendingResized) {
 		return;
 	} else if (_recountedAfterPendingResizedItems) {
@@ -3877,17 +3879,15 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 					base::make_unique_q<Ui::Menu::Action>(
 						_menu->menu(),
 						_menu->st().menu,
-						Ui::Menu::CreateAction(
-							_menu->menu(),
-							item->history()->peer->isMegagroup()
-								? tr::lng_context_copy_message_link(tr::now)
-								: tr::lng_context_copy_post_link(tr::now),
-							[=] {
-								HistoryView::CopyPostLink(
-									controller,
-									itemId,
-									HistoryView::Context::History);
-							}),
+						item->history()->peer->isMegagroup()
+							? tr::lng_context_copy_message_link(tr::now)
+							: tr::lng_context_copy_post_link(tr::now),
+						[=] {
+							HistoryView::CopyPostLink(
+								controller,
+								itemId,
+								HistoryView::Context::History);
+						},
 						&st::menuIconLink,
 						&st::menuIconLink)), Qt::Key_C);
 			}
@@ -4396,17 +4396,15 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 					base::make_unique_q<Ui::Menu::Action>(
 						_menu->menu(),
 						_menu->st().menu,
-						Ui::Menu::CreateAction(
-							_menu->menu(),
-							item->history()->peer->isMegagroup()
-								? tr::lng_context_copy_message_link(tr::now)
-								: tr::lng_context_copy_post_link(tr::now),
-							[=] {
-								HistoryView::CopyPostLink(
-									controller,
-									itemId,
-									HistoryView::Context::History);
-							}),
+						item->history()->peer->isMegagroup()
+							? tr::lng_context_copy_message_link(tr::now)
+							: tr::lng_context_copy_post_link(tr::now),
+						[=] {
+							HistoryView::CopyPostLink(
+								controller,
+								itemId,
+								HistoryView::Context::History);
+						},
 						&st::menuIconLink,
 						&st::menuIconLink)), Qt::Key_C);
 			}
@@ -4421,9 +4419,9 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 					&& isUponSelected != -2));
 			if (sponsored) {
 				const auto hasAbout = ranges::any_of(
-					_menu->actions(),
+					_menu->items(),
 					[about = tr::lng_sponsored_menu_revenued_about(tr::now)](
-							const QAction *action) {
+							const Ui::Menu::ItemBase *action) {
 						return action->text() == about;
 					});
 				if (!hasAbout) {
@@ -4725,7 +4723,7 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 	if (_dragStateItem) {
 		const auto view = viewByItem(_dragStateItem);
 		const auto textItem = view ? view->textItem() : _dragStateItem;
-		const auto wasAmount = _menu->actions().size();
+		const auto wasAmount = _menu->items().size();
 		HistoryView::AddEmojiPacksAction(
 			_menu,
 			textItem ? textItem : _dragStateItem,
@@ -4734,7 +4732,7 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 		//if (_dragStateItem->media() != nullptr && _dragStateItem->media()->document() != nullptr) {
 		//	HistoryView::AddStickerSetOwnerActions(_menu, _dragStateItem->media()->document(), _dragStateItem);
 		//}
-		const auto added = (_menu->actions().size() > wasAmount);
+		const auto added = (_menu->items().size() > wasAmount);
 		HistoryView::AddSelectRestrictionAction(
 			_menu,
 			textItem ? textItem : _dragStateItem,
@@ -4750,7 +4748,7 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 			return (label == tr::lng_context_copy_message_link(tr::now))
 				|| (label == tr::lng_context_copy_post_link(tr::now));
 		};
-		const auto &actions = _menu->actions();
+		const auto &actions = _menu->items();
 		auto insertIndex = 0;
 		if (!actions.empty()) {
 			if (isPostLinkActionText(actions.front()->text())) {
@@ -5342,12 +5340,17 @@ void HistoryInner::markReadMetricsStale() {
 }
 
 void HistoryInner::registerReadMetricsActivity() {
-	if (_widget->markingContentsRead()) {
+	if (_widget->countingReads()) {
 		_readMetricsTracker->registerActivity();
 	}
 }
 
+void HistoryInner::refreshReadMetricsScreen() {
+	_readMetricsTracker->setScreenActive(_widget->countingReads());
+}
+
 void HistoryInner::checkActivation() {
+	refreshReadMetricsScreen();
 	if (!_widget->markingMessagesRead()) {
 		return;
 	}
@@ -5499,7 +5502,6 @@ void HistoryInner::visibleAreaUpdated(int top, int bottom) {
 	_visibleAreaTop = top;
 	_visibleAreaBottom = bottom;
 	markReadMetricsStale();
-	registerReadMetricsActivity();
 	const auto visibleAreaHeight = bottom - top;
 
 	// if history has pending resize events we should not update scrollTopItem

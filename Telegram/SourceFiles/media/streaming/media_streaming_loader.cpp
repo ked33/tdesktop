@@ -29,13 +29,17 @@ bool operator<(
 }
 
 bool PriorityQueue::add(int64 value) {
+	return add(value, _priority);
+}
+
+bool PriorityQueue::add(int64 value, int priority) {
 	const auto i = ranges::find(_data, value, &Entry::value);
 	if (i == end(_data)) {
-		_data.insert({ value, _priority });
+		_data.insert({ value, priority });
 		return true;
-	} else if (i->priority != _priority) {
+	} else if (i->priority < priority) {
 		_data.erase(i);
-		_data.insert({ value, _priority });
+		_data.insert({ value, priority });
 		return true;
 	}
 	return false;
@@ -60,12 +64,22 @@ std::optional<int64> PriorityQueue::front() const {
 		: std::make_optional(_data.front().value);
 }
 
-std::optional<int64> PriorityQueue::take() {
+std::optional<PriorityQueue::Entry> PriorityQueue::take() {
 	if (_data.empty()) {
 		return std::nullopt;
 	}
-	const auto result = _data.front().value;
+	const auto result = _data.front();
 	_data.erase(_data.begin());
+	return result;
+}
+
+std::optional<PriorityQueue::Entry> PriorityQueue::take(int64 value) {
+	const auto i = ranges::find(_data, value, &Entry::value);
+	if (i == end(_data)) {
+		return std::nullopt;
+	}
+	const auto result = *i;
+	_data.erase(i);
 	return result;
 }
 
@@ -100,6 +114,10 @@ void PriorityQueue::clear() {
 
 void PriorityQueue::resetPriorities() {
 	++_priority;
+}
+
+int PriorityQueue::priority() const {
+	return _priority;
 }
 
 } // namespace Streaming

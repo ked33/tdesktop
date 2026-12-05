@@ -34,6 +34,7 @@ struct StartOptions {
 	bool hwAllow = false;
 	bool sequentialOpen = false;
 	uint64 trackGeneration = 0;
+	std::optional<int64> videoSeekPts;
 };
 
 // Survives soft-seek context rebuild so we can seek before re-opening codecs.

@@ -1535,7 +1535,7 @@ void File::Context::setStreamCache(const SoftSeekStreamCache &cache) {
 bool File::Context::seekUsingCache(
 		not_null<AVFormatContext*> format,
 		StartOptions options) {
-	if (!options.seekable || !_streamCache.usable()) {
+	if (!options.seekable || options.videoSeekPts || !_streamCache.usable()) {
 		return false;
 	}
 	auto probe = Stream();
@@ -1626,10 +1626,6 @@ Stream File::Context::initStream(
 		result.rotation = FFmpeg::ReadRotationFromMetadata(info);
 		result.aspect = FFmpeg::ValidateAspectRatio(
 			info->sample_aspect_ratio);
-		const auto guessed = av_guess_frame_rate(format, info, nullptr);
-		if (guessed.num > 0 && guessed.den > 0) {
-			result.fps = av_q2d(guessed);
-		}
 	} else if (type == AVMEDIA_TYPE_AUDIO) {
 		result.frequency = info->codecpar->sample_rate;
 		VIDEO_PLAYBACK_VERBOSE_LOG(("Video Playback: initStream audio codecId=%1 frequency=%2.")
@@ -1690,6 +1686,28 @@ void File::Context::seekToPosition(
 
 	if (const auto diagnostics = _source->diagnostics()) {
 		diagnostics->demuxSeekStarted(options.trackGeneration, position);
+	}
+	const auto native = format->streams[stream.index];
+	const auto seekPts = (native->codecpar->codec_type == AVMEDIA_TYPE_VIDEO)
+		? options.videoSeekPts
+		: std::nullopt;
+	if (seekPts) {
+		const auto start = native->start_time;
+		const auto first = avformat_index_get_entry(native, 0);
+		if (*seekPts == AV_NOPTS_VALUE
+			|| (start != AV_NOPTS_VALUE && *seekPts <= start)
+			|| (first && *seekPts <= first->timestamp)) {
+			return;
+		}
+		error = av_seek_frame(
+			format,
+			stream.index,
+			*seekPts,
+			AVSEEK_FLAG_BACKWARD);
+		if (error && !unroll() && !hasPendingSoftSeek()) {
+			logFatal(qstr("av_seek_frame"), error);
+		}
+		return;
 	}
 	if (!position && !_format) {
 		return;

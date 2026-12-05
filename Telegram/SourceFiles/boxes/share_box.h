@@ -63,6 +63,7 @@ namespace ChatHelpers {
 class HashtagAutocomplete;
 } // namespace ChatHelpers
 
+class ShareTopicGrid;
 class ShareBox;
 
 struct ShareBoxStyleOverrides {
@@ -217,6 +218,9 @@ private:
 
 	class Inner;
 	QPointer<Inner> _inner;
+	QPointer<ShareTopicGrid> _topics;
+	QString _recipientQuery;
+	rpl::variable<QString> _destinationTitle;
 
 	bool _hasSelected = false;
 	rpl::variable<QString> _copyLinkText;

@@ -21,7 +21,9 @@ class Session;
 class SessionShow;
 } // namespace Main
 
-class QAction;
+namespace Ui::Menu {
+class ItemBase;
+} // namespace Ui::Menu
 
 namespace Ui {
 class PopupMenu;
@@ -81,7 +83,8 @@ void AddPostLinkAction(
 	not_null<Ui::PopupMenu*> menu,
 	not_null<Window::SessionController*> controller,
 	not_null<HistoryItem*> item,
-	Context context);
+	Context context,
+	Fn<void()> copied = nullptr);
 
 void QuickCopySelectedMessages(
 	not_null<Window::SessionController*> controller,
@@ -172,7 +175,7 @@ void AddVideoPlaybackActions(
 [[nodiscard]] bool ContextMenuCopyShortcut(const QString &text);
 void ApplyContextMenuShortcut(
 	not_null<Ui::PopupMenu*> menu,
-	not_null<QAction*> action,
+	not_null<Ui::Menu::ItemBase*> action,
 	Qt::Key key);
 void MaybeAddWhenEditedForwardedAction(
 	not_null<Ui::PopupMenu*> menu,
