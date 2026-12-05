@@ -236,20 +236,17 @@ private:
 	void setupWindow();
 	void orderWidgets();
 	void showAndActivate();
-	void handleMousePress(
-		QPoint position,
-		Qt::MouseButton button,
-		Qt::MouseButtons buttons = Qt::NoButton);
+	void handleMousePress(QPoint position, Qt::MouseButton button);
 	void handleMouseRelease(QPoint position, Qt::MouseButton button);
 	void handleMouseMove(
 		QPoint position,
 		Qt::MouseButtons buttons = Qt::NoButton);
 	bool handleContextMenu(std::optional<QPoint> position);
-	bool handleDoubleClick(
-		QPoint position,
-		Qt::MouseButton button,
-		Qt::MouseButtons buttons);
-	bool startContentPan(QPoint position, Qt::MouseButtons buttons);
+	bool handleDoubleClick(QPoint position, Qt::MouseButton button);
+	bool startContentPan(QPoint position);
+	[[nodiscard]] bool dragModeActive() const;
+	void toggleDragMode();
+	void resetDragModeToDefault();
 	bool handleTouchEvent(not_null<QTouchEvent*> e);
 	void handleWheelEvent(not_null<QWheelEvent*> e);
 	bool handleNativeGesture(not_null<QNativeGestureEvent*> e);
@@ -790,6 +787,7 @@ private:
 	float64 _zoomToDefault = 0.;
 	QPoint _mStart;
 	bool _pressed = false;
+	bool _dragMode = false;
 	bool _cursorOverriden = false;
 	int32 _dragging = 0;
 	QImage _staticContent;

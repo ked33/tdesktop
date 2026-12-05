@@ -61,6 +61,11 @@ namespace EnhancedSettings {
 			return events;
 		}
 
+		rpl::event_stream<MediaViewerDefaultMode> &MediaViewerDefaultCursorModeEvents() {
+			static auto events = rpl::event_stream<MediaViewerDefaultMode>();
+			return events;
+		}
+
 		rpl::event_stream<SearchOptions> &SearchOptionsEvents() {
 			static auto events = rpl::event_stream<SearchOptions>();
 			return events;
@@ -290,6 +295,7 @@ namespace EnhancedSettings {
 			}
 
 			ensureBool(qsl("media_viewer_wheel_control_enabled"), false);
+			ensureInt(u"media_viewer_default_mode"_q, 0);
 			ensureBool(qsl("label_channel_user"), true);
 			ensureBool(qsl("multiple_chat_windows"), true);
 			ensureBool(qsl("translate_to_tc"), false);
@@ -421,6 +427,29 @@ namespace EnhancedSettings {
 		SetEnhancedValue(u"download_limit_toast_mode"_q, int(mode));
 		Write();
 		DownloadLimitToastModeEvents().fire_copy(mode);
+	}
+
+	MediaViewerDefaultMode MediaViewerDefaultCursorMode() {
+		return (GetEnhancedInt(u"media_viewer_default_mode"_q) == 1)
+			? MediaViewerDefaultMode::Drag
+			: MediaViewerDefaultMode::Default;
+	}
+
+	auto MediaViewerDefaultCursorModeChanges()
+	-> rpl::producer<MediaViewerDefaultMode> {
+		return MediaViewerDefaultCursorModeEvents().events();
+	}
+
+	void SetMediaViewerDefaultCursorMode(MediaViewerDefaultMode mode) {
+		mode = (mode == MediaViewerDefaultMode::Drag)
+			? mode
+			: MediaViewerDefaultMode::Default;
+		if (MediaViewerDefaultCursorMode() == mode) {
+			return;
+		}
+		SetEnhancedValue(u"media_viewer_default_mode"_q, int(mode));
+		Write();
+		MediaViewerDefaultCursorModeEvents().fire_copy(mode);
 	}
 
 	bool MediaLoadDebugLogsEnabled() {
@@ -1107,6 +1136,7 @@ namespace EnhancedSettings {
 		settings.insert(qsl("preview_brightness_enabled"), false);
 		settings.insert(qsl("preview_brightness"), 70);
 		settings.insert(qsl("media_viewer_wheel_control_enabled"), false);
+		settings.insert(u"media_viewer_default_mode"_q, 0);
 		settings.insert(qsl("label_channel_user"), true);
 		settings.insert(qsl("multiple_chat_windows"), true);
 
@@ -1328,6 +1358,9 @@ namespace EnhancedSettings {
 		settings.insert(
 			qsl("media_viewer_wheel_control_enabled"),
 			GetEnhancedBool("media_viewer_wheel_control_enabled"));
+		settings.insert(
+			u"media_viewer_default_mode"_q,
+			int(MediaViewerDefaultCursorMode()));
 		settings.insert(
 			qsl("label_channel_user"),
 			GetEnhancedBool("label_channel_user"));

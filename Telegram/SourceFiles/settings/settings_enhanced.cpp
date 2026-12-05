@@ -22,6 +22,7 @@ https://github.com/TDesktop-x64/tdesktop/blob/dev/LEGAL
 #include "ui/widgets/labels.h"
 #include "ui/widgets/checkbox.h"
 #include "ui/widgets/continuous_sliders.h"
+#include "ui/widgets/popup_menu.h"
 #include "ui/text/text_utilities.h" // Ui::Text::ToUpper
 #include "boxes/connection_box.h"
 #include "boxes/enhanced_options_box.h"
@@ -1454,6 +1455,59 @@ namespace Settings {
 		AddDividerText(
 			container,
 			tr::lng_settings_media_wheel_control_desc());
+
+		const auto defaultModeButton = trackSearch(
+			AddButtonWithLabel(
+				container,
+				tr::lng_settings_media_viewer_default_mode(),
+				rpl::combine(
+					rpl::single(
+						EnhancedSettings::MediaViewerDefaultCursorMode())
+						| rpl::then(
+							EnhancedSettings::MediaViewerDefaultCursorModeChanges()),
+					tr::lng_settings_media_viewer_default_mode_default(),
+					tr::lng_settings_media_viewer_default_mode_drag(),
+					[](EnhancedSettings::MediaViewerDefaultMode mode,
+							const QString &defaultLabel,
+							const QString &dragLabel) {
+						return (mode
+							== EnhancedSettings::MediaViewerDefaultMode::Drag)
+							? dragLabel
+							: defaultLabel;
+					}),
+				st::settingsButtonNoIcon),
+			u"enhanced/media_viewer_default_mode"_q);
+		const auto defaultModeMenu = defaultModeButton->lifetime().make_state<
+			base::unique_qptr<Ui::PopupMenu>
+		>();
+		defaultModeButton->addClickHandler([=] {
+			using Mode = EnhancedSettings::MediaViewerDefaultMode;
+			const auto current = EnhancedSettings::MediaViewerDefaultCursorMode();
+			*defaultModeMenu = base::make_unique_q<Ui::PopupMenu>(
+				defaultModeButton,
+				st::popupMenuWithIcons);
+			(*defaultModeMenu)->setForcedOrigin(
+				Ui::PanelAnimation::Origin::TopRight);
+			(*defaultModeMenu)->addAction(
+				tr::lng_settings_media_viewer_default_mode_default(tr::now),
+				[] {
+					EnhancedSettings::SetMediaViewerDefaultCursorMode(
+						Mode::Default);
+				},
+				(current == Mode::Default) ? &st::menuIconSelect : nullptr);
+			(*defaultModeMenu)->addAction(
+				tr::lng_settings_media_viewer_default_mode_drag(tr::now),
+				[] {
+					EnhancedSettings::SetMediaViewerDefaultCursorMode(
+						Mode::Drag);
+				},
+				(current == Mode::Drag) ? &st::menuIconSelect : nullptr);
+			(*defaultModeMenu)->popup(defaultModeButton->mapToGlobal(
+				QPoint(defaultModeButton->width(), defaultModeButton->height())));
+		});
+		AddDividerText(
+			container,
+			tr::lng_settings_media_viewer_default_mode_desc());
 	}
 
 	void Enhanced::setupNetwork(not_null<Ui::VerticalLayout*> container) {
@@ -2203,6 +2257,14 @@ namespace Settings {
 			"media_viewer_wheel_control_enabled",
 			tr::lng_settings_media_wheel_control(tr::now),
 			{ tr::lng_settings_media_wheel_control_desc(tr::now) });
+		addButton(
+			u"enhanced/media_viewer_default_mode"_q,
+			tr::lng_settings_media_viewer_default_mode(tr::now),
+			{
+				tr::lng_settings_media_viewer_default_mode_default(tr::now),
+				tr::lng_settings_media_viewer_default_mode_drag(tr::now),
+				tr::lng_settings_media_viewer_default_mode_desc(tr::now),
+			});
 
 		addButton(
 			u"enhanced/section_performance"_q,

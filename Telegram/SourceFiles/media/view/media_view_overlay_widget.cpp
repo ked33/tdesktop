@@ -855,7 +855,9 @@ OverlayWidget::OverlayWidget()
 		} else if (type == QEvent::WindowDeactivate) {
 			cancelPlaybackHolds();
 			if (_dragging == kSideButtonDrag) {
-				clearControlsState();
+				_pressed = false;
+				_dragging = 0;
+				updateCursor();
 			}
 		} else if (type == QEvent::ThemeChange && Platform::IsLinux()) {
 			_window->setWindowIcon(Window::CreateIcon(_session));
@@ -945,10 +947,7 @@ OverlayWidget::OverlayWidget()
 				updateOverState(Over::None);
 			}
 		} else if (type == QEvent::MouseButtonPress) {
-			handleMousePress(
-				mousePosition(e),
-				mouseButton(e),
-				static_cast<QMouseEvent*>(e.get())->buttons());
+			handleMousePress(mousePosition(e), mouseButton(e));
 		} else if (type == QEvent::MouseButtonRelease) {
 			handleMouseRelease(mousePosition(e), mouseButton(e));
 		} else if (type == QEvent::MouseMove) {
@@ -956,11 +955,10 @@ OverlayWidget::OverlayWidget()
 				mousePosition(e),
 				static_cast<QMouseEvent*>(e.get())->buttons());
 		} else if (type == QEvent::MouseButtonDblClick) {
-			const auto buttons = static_cast<QMouseEvent*>(e.get())->buttons();
-			if (handleDoubleClick(mousePosition(e), mouseButton(e), buttons)) {
+			if (handleDoubleClick(mousePosition(e), mouseButton(e))) {
 				return base::EventFilterResult::Cancel;
 			} else {
-				handleMousePress(mousePosition(e), mouseButton(e), buttons);
+				handleMousePress(mousePosition(e), mouseButton(e));
 			}
 		} else if (type == QEvent::TouchBegin
 			|| type == QEvent::TouchUpdate
@@ -987,14 +985,14 @@ OverlayWidget::OverlayWidget()
 		const auto type = e->type();
 		const auto position = e->pos();
 		if (type == QEvent::MouseButtonPress) {
-			handleMousePress(position, e->button(), e->buttons());
+			handleMousePress(position, e->button());
 		} else if (type == QEvent::MouseButtonRelease) {
 			handleMouseRelease(position, e->button());
 		} else if (type == QEvent::MouseMove) {
 			handleMouseMove(position, e->buttons());
 		} else if (type == QEvent::MouseButtonDblClick) {
-			if (!handleDoubleClick(position, e->button(), e->buttons())) {
-				handleMousePress(position, e->button(), e->buttons());
+			if (!handleDoubleClick(position, e->button())) {
+				handleMousePress(position, e->button());
 			}
 		}
 	}, lifetime());
@@ -3070,6 +3068,8 @@ void OverlayWidget::updateCursor() {
 		? style::cur_pointer
 		: (_controlsState == ControlsHidden)
 		? Qt::BlankCursor
+		: (dragModeActive() && (_over == Over::None || _over == Over::Video))
+		? style::cur_sizeall
 		: (_over == Over::None || (_over == Over::Video && _stories))
 		? style::cur_default
 		: style::cur_pointer);
@@ -3415,12 +3415,14 @@ void OverlayWidget::zoomBy(float64 delta, QPoint anchor) {
 }
 
 void OverlayWidget::zoomReset() {
-	if (_stories || _fullScreenVideo) {
+	if (_stories) {
 		return;
 	}
 	auto newZoom = _zoom;
 	const auto full = _fullScreenVideo ? _zoomToScreen : _zoomToDefault;
-	if (_zoom == 0) {
+	if (_fullScreenVideo) {
+		newZoom = (_zoom == kZoomToScreenLevel) ? 0. : kZoomToScreenLevel;
+	} else if (_zoom == 0) {
 		if (int(std::floor(full)) == int(std::ceil(full))
 			&& int(base::SafeRound(full)) >= -kMaxZoomLevel
 			&& int(base::SafeRound(full)) <= kMaxZoomLevel) {
@@ -3432,7 +3434,7 @@ void OverlayWidget::zoomReset() {
 		newZoom = 0;
 	}
 	_x = -_width / 2;
-	_y = _skipTop - (_height / 2);
+	_y = _fullScreenVideo ? (-_height / 2) : (_skipTop - (_height / 2));
 	float64 z = (_zoom == kZoomToScreenLevel) ? full : _zoom;
 	if (z >= 0) {
 		_x = int(base::SafeRound(_x * (z + 1)));
@@ -3442,7 +3444,9 @@ void OverlayWidget::zoomReset() {
 		_y = int(base::SafeRound(_y / (-z + 1)));
 	}
 	_x += width() / 2;
-	_y += _availableHeight / 2;
+	_y += _fullScreenVideo
+		? (_minUsedTop + _maxUsedHeight / 2)
+		: (_availableHeight / 2);
 	update();
 	zoomUpdate(newZoom);
 }
@@ -4981,7 +4985,7 @@ void OverlayWidget::clearControlsState() {
 	_over = _down = Over::None;
 	_pressed = false;
 	_dragging = 0;
-	setCursor(style::cur_default);
+	updateCursor();
 	if (!_animations.empty()) {
 		_animations.clear();
 		_stateAnimation.stop();
@@ -5097,6 +5101,9 @@ void OverlayWidget::show(OpenRequest request) {
 	}
 	if (resetAdjustments) {
 		resetMediaViewerAdjustments();
+	}
+	if (isHidden() || resetAdjustments) {
+		resetDragModeToDefault();
 	}
 	if (isHidden() || isMinimized()) {
 		// Count top notch on macOS before counting geometry.
@@ -5536,6 +5543,7 @@ void OverlayWidget::updateThemePreviewGeometry() {
 
 void OverlayWidget::displayFinished(anim::activation activation) {
 	updateControls();
+	updateCursor();
 	if (isHidden()) {
 		_helper->beforeShow(_fullscreen);
 		moveToScreen();
@@ -6752,6 +6760,10 @@ void OverlayWidget::playbackToggleFullScreen(bool allowBeforeReady) {
 	}
 	_touchbarFullscreenToggled.fire_copy(_fullScreenVideo);
 	updateControls();
+	if (_dragging != kSideButtonDrag) {
+		updateOver(_widget->mapFromGlobal(QCursor::pos()));
+	}
+	updateCursor();
 	update();
 }
 
@@ -8508,8 +8520,7 @@ void OverlayWidget::handleWheelEvent(not_null<QWheelEvent*> e) {
 	const auto ctrl = e->modifiers().testFlag(Qt::ControlModifier);
 	const auto enhanced = !_stories
 		&& GetEnhancedBool("media_viewer_wheel_control_enabled");
-	const auto zoom = ctrl
-		|| (enhanced && e->buttons().testFlag(Qt::XButton1));
+	const auto zoom = ctrl || dragModeActive();
 	const auto pos = e->position().toPoint();
 	const auto w = width();
 	const auto h = height();
@@ -8606,7 +8617,7 @@ bool OverlayWidget::handleNativeGesture(not_null<QNativeGestureEvent*> e) {
 		return false;
 	} else if (e->gestureType() != Qt::ZoomNativeGesture) {
 		return false;
-	} else if (_stories || _fullScreenVideo) {
+	} else if (_stories) {
 		return false;
 	}
 	const auto stepZoom = [&](auto &&zoom) {
@@ -8640,9 +8651,7 @@ void OverlayWidget::setZoomLevel(
 		float64 newZoom,
 		bool force,
 		std::optional<QPoint> anchor) {
-	if (_stories
-		|| (!force && _zoom == newZoom)
-		|| (_fullScreenVideo && newZoom != kZoomToScreenLevel)) {
+	if (_stories || (!force && _zoom == newZoom)) {
 		return;
 	}
 
@@ -8654,6 +8663,8 @@ void OverlayWidget::setZoomLevel(
 	const auto anchorX = anchor ? float64(anchor->x()) : (width() / 2.);
 	const auto anchorY = anchor
 		? float64(anchor->y())
+		: _fullScreenVideo
+		? (_minUsedTop + (_maxUsedHeight / 2.))
 		: (_availableHeight / 2.);
 	_oldGeometry = contentGeometry();
 	_geometryAnimation.stop();
@@ -9003,6 +9014,10 @@ bool OverlayWidget::moveToEntity(const Entity &entity, int preloadDelta) {
 	if (v::is_null(entity.data) && !entity.item) {
 		return false;
 	}
+	if (_dragging == kSideButtonDrag) {
+		_pressed = false;
+		_dragging = 0;
+	}
 	if (const auto item = entity.item) {
 		setContext(ItemContext{
 			item,
@@ -9059,17 +9074,37 @@ void OverlayWidget::preloadData(int delta) {
 	_preloadDocuments = std::move(documents);
 }
 
-bool OverlayWidget::startContentPan(
-		QPoint position,
-		Qt::MouseButtons buttons) {
+bool OverlayWidget::dragModeActive() const {
+	return _dragMode && !_stories && !_themePreviewShown;
+}
+
+void OverlayWidget::toggleDragMode() {
+	if (_stories || _themePreviewShown) {
+		return;
+	}
+	_dragMode = !_dragMode;
+	if (!_dragMode && _dragging == kSideButtonDrag) {
+		_pressed = false;
+		_dragging = 0;
+	}
+	updateOver(_widget->mapFromGlobal(QCursor::pos()));
+	activateControls();
+	updateCursor();
+}
+
+void OverlayWidget::resetDragModeToDefault() {
+	using Mode = EnhancedSettings::MediaViewerDefaultMode;
+	_dragMode = (EnhancedSettings::MediaViewerDefaultCursorMode()
+		== Mode::Drag);
+}
+
+bool OverlayWidget::startContentPan(QPoint position) {
 	if (_menu
 		|| !_receiveMouse
-		|| _stories
-		|| _themePreviewShown
+		|| !dragModeActive()
 		|| !contentShown()
-		|| !GetEnhancedBool("media_viewer_wheel_control_enabled")
-		|| !buttons.testFlag(Qt::XButton1)
-		|| !buttons.testFlag(Qt::LeftButton)
+		|| ClickHandler::getActive()
+		|| (_over != Over::None && _over != Over::Video)
 		|| !finalContentRect().contains(position)) {
 		return false;
 	}
@@ -9093,19 +9128,15 @@ bool OverlayWidget::startContentPan(
 
 void OverlayWidget::handleMousePress(
 		QPoint position,
-		Qt::MouseButton button,
-		Qt::MouseButtons buttons) {
+		Qt::MouseButton button) {
 	updateOver(position);
-	if ((button == Qt::LeftButton || button == Qt::XButton1)
-		&& startContentPan(position, buttons)) {
+	if (button == Qt::LeftButton && startContentPan(position)) {
 		return;
 	}
 	if (_dragging == kSideButtonDrag) {
 		return;
 	}
-	if (button == Qt::XButton1
-		&& !_stories
-		&& GetEnhancedBool("media_viewer_wheel_control_enabled")) {
+	if (button == Qt::XButton1 && !_stories) {
 		return;
 	}
 	if (_menu || !_receiveMouse) {
@@ -9179,11 +9210,9 @@ void OverlayWidget::handleMousePress(
 
 bool OverlayWidget::handleDoubleClick(
 		QPoint position,
-		Qt::MouseButton button,
-		Qt::MouseButtons buttons) {
+		Qt::MouseButton button) {
 	updateOver(position);
-	if ((button == Qt::LeftButton || button == Qt::XButton1)
-		&& startContentPan(position, buttons)) {
+	if (button == Qt::LeftButton && startContentPan(position)) {
 		return true;
 	}
 
@@ -9325,12 +9354,10 @@ void OverlayWidget::handleMouseMove(
 		QPoint position,
 		Qt::MouseButtons buttons) {
 	if (_dragging == kSideButtonDrag) {
-		if (!buttons.testFlag(Qt::LeftButton)) {
+		if (!dragModeActive() || !buttons.testFlag(Qt::LeftButton)) {
 			_pressed = false;
 			_dragging = 0;
-			updateCursor();
-		} else if (!buttons.testFlag(Qt::XButton1)) {
-			_pressed = false;
+			updateOver(position);
 			updateCursor();
 		} else if (_pressed) {
 			_x = _xStart + (position - _mStart).x();
@@ -9381,7 +9408,8 @@ void OverlayWidget::handleMouseMove(
 		setCursor(style::cur_text);
 		return;
 	}
-	if (_recognitionResult.success
+	if (!dragModeActive()
+		&& _recognitionResult.success
 		&& !_recognitionResult.items.empty()
 		&& _showRecognitionResults) {
 		if (scaledRecognitionRect(position)) {
@@ -9583,7 +9611,7 @@ void OverlayWidget::updateOver(QPoint pos) {
 
 	if (_cursorOverriden && (!lnkhost || lnkhost == this)) {
 		_cursorOverriden = false;
-		setCursor(style::cur_default);
+		updateCursor();
 	}
 	ClickHandler::setActive(lnk, lnkhost);
 
@@ -9672,21 +9700,18 @@ ClickHandlerPtr OverlayWidget::ensureCaptionExpandLink() {
 void OverlayWidget::handleMouseRelease(
 		QPoint position,
 		Qt::MouseButton button) {
-	updateOver(position);
 	if (_dragging == kSideButtonDrag) {
-		if (button == Qt::LeftButton || button == Qt::XButton1) {
+		if (button == Qt::LeftButton) {
 			_pressed = false;
-			if (button == Qt::LeftButton) {
-				_dragging = 0;
-			}
+			_dragging = 0;
+			updateOver(position);
 			activateControls();
 			updateCursor();
 		}
 		return;
 	}
-	if (button == Qt::XButton1
-		&& !_stories
-		&& GetEnhancedBool("media_viewer_wheel_control_enabled")) {
+	updateOver(position);
+	if (button == Qt::XButton1 && !_stories) {
 		return;
 	}
 
@@ -9809,7 +9834,7 @@ void OverlayWidget::handleMouseRelease(
 				update();
 			}
 			_dragging = 0;
-			setCursor(style::cur_default);
+			updateCursor();
 		} else if (!_windowed
 			&& position.y() > st::mediaviewTitleButton.height
 			&& (position - _lastAction).manhattanLength()
@@ -10007,10 +10032,33 @@ bool OverlayWidget::filterApplicationEvent(
 		return false;
 	} else if (type == QEvent::MouseMove
 		|| type == QEvent::MouseButtonPress
+		|| type == QEvent::MouseButtonDblClick
 		|| type == QEvent::MouseButtonRelease) {
 		if (object->isWidgetType()
 			&& static_cast<QWidget*>(object.get())->window() == _window) {
 			const auto mouseEvent = static_cast<QMouseEvent*>(e.get());
+			if (type != QEvent::MouseMove
+				&& mouseEvent->button() == Qt::XButton1
+				&& !_stories
+				&& !_menu
+				&& (!_dropdown || _dropdown->isHidden())
+				&& !_layerBg->topShownLayer()
+				&& _receiveMouse) {
+				auto buttons = mouseEvent->buttons();
+				buttons.setFlag(Qt::XButton1, false);
+				_mousePressed = (buttons != Qt::NoButton);
+				if (type == QEvent::MouseButtonPress
+					|| type == QEvent::MouseButtonDblClick) {
+					toggleDragMode();
+				} else {
+					activateControls();
+				}
+				e->accept();
+				return true;
+			}
+			if (type == QEvent::MouseButtonDblClick) {
+				return false;
+			}
 			const auto mousePosition = _body->mapFromGlobal(
 				mouseEvent->globalPos());
 			const auto delta = (mousePosition - _lastMouseMovePos);
@@ -10103,6 +10151,7 @@ Window::SessionController *OverlayWidget::findWindow(bool switchTo) const {
 
 // #TODO unite and check
 void OverlayWidget::clearBeforeHide() {
+	_dragMode = false;
 	if (_dragging == kSideButtonDrag) {
 		clearControlsState();
 	}

@@ -43,6 +43,11 @@ namespace EnhancedSettings {
 		Countdown = 1,
 	};
 
+	enum class MediaViewerDefaultMode {
+		Default = 0,
+		Drag = 1,
+	};
+
 	[[nodiscard]] int MessageEmojiSize();
 	[[nodiscard]] int MessageStickerSize();
 	[[nodiscard]] bool ImageFilePreviewEnabled();
@@ -54,6 +59,10 @@ namespace EnhancedSettings {
 	[[nodiscard]] auto DownloadLimitToastModeChanges()
 		-> rpl::producer<DownloadLimitToastMode>;
 	void SetDownloadLimitToastsMode(DownloadLimitToastMode mode);
+	[[nodiscard]] MediaViewerDefaultMode MediaViewerDefaultCursorMode();
+	[[nodiscard]] auto MediaViewerDefaultCursorModeChanges()
+		-> rpl::producer<MediaViewerDefaultMode>;
+	void SetMediaViewerDefaultCursorMode(MediaViewerDefaultMode mode);
 	[[nodiscard]] bool DownloadLimitToastsEnabled();
 	[[nodiscard]] rpl::producer<bool> DownloadLimitToastsChanges();
 	void SetDownloadLimitToastsEnabled(bool enabled);
