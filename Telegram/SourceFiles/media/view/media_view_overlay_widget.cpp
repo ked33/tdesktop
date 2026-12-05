@@ -3408,6 +3408,7 @@ void OverlayWidget::zoomBy(float64 delta, QPoint anchor) {
 		std::max(scale, kMaxZoomLevel + 1.));
 	zoomUpdate((next >= 1.) ? (next - 1.) : (1. - 1. / next), anchor);
 	if (_dragging == kSideButtonDrag) {
+		_contentPanMoved = true;
 		_mStart = anchor;
 		_xStart = _x;
 		_yStart = _y;
@@ -9102,10 +9103,10 @@ bool OverlayWidget::startContentPan(QPoint position) {
 	if (_menu
 		|| !_receiveMouse
 		|| !dragModeActive()
-		|| !contentShown()
 		|| ClickHandler::getActive()
 		|| (_over != Over::None && _over != Over::Video)
-		|| !finalContentRect().contains(position)) {
+		|| (_over != Over::Video
+			&& (!contentShown() || !finalContentRect().contains(position)))) {
 		return false;
 	}
 	cancelPlaybackHolds();
@@ -9116,6 +9117,7 @@ bool OverlayWidget::startContentPan(QPoint position) {
 	_down = Over::None;
 	_pressed = true;
 	_dragging = kSideButtonDrag;
+	_contentPanMoved = false;
 	_mStart = position;
 	_xStart = _x;
 	_yStart = _y;
@@ -9212,10 +9214,6 @@ bool OverlayWidget::handleDoubleClick(
 		QPoint position,
 		Qt::MouseButton button) {
 	updateOver(position);
-	if (button == Qt::LeftButton && startContentPan(position)) {
-		return true;
-	}
-
 	if (_over != Over::Video
 		|| button != Qt::LeftButton
 		|| ClickHandler::getActive()) {
@@ -9360,13 +9358,21 @@ void OverlayWidget::handleMouseMove(
 			updateOver(position);
 			updateCursor();
 		} else if (_pressed) {
-			_x = _xStart + (position - _mStart).x();
-			_y = _yStart + (position - _mStart).y();
-			snapXY();
+			if (!_contentPanMoved
+				&& (position - _mStart).manhattanLength()
+					< QApplication::startDragDistance()) {
+				return;
+			}
+			_contentPanMoved = true;
+			if (contentShown()) {
+				_x = _xStart + (position - _mStart).x();
+				_y = _yStart + (position - _mStart).y();
+				snapXY();
+				update();
+			}
 			_mStart = position;
 			_xStart = _x;
 			_yStart = _y;
-			update();
 		}
 		return;
 	}
@@ -9701,14 +9707,22 @@ void OverlayWidget::handleMouseRelease(
 		QPoint position,
 		Qt::MouseButton button) {
 	if (_dragging == kSideButtonDrag) {
-		if (button == Qt::LeftButton) {
-			_pressed = false;
-			_dragging = 0;
-			updateOver(position);
-			activateControls();
-			updateCursor();
+		if (button != Qt::LeftButton) {
+			return;
 		}
-		return;
+		const auto videoClick = !_contentPanMoved
+			&& _over == Over::Video
+			&& (position - _mStart).manhattanLength()
+				< QApplication::startDragDistance();
+		_pressed = false;
+		_dragging = 0;
+		_down = videoClick ? Over::Video : Over::None;
+		updateOver(position);
+		activateControls();
+		updateCursor();
+		if (!videoClick) {
+			return;
+		}
 	}
 	updateOver(position);
 	if (button == Qt::XButton1 && !_stories) {
@@ -9748,7 +9762,8 @@ void OverlayWidget::handleMouseRelease(
 		clearRecognitionSelection();
 	}
 
-	if (_recognitionResult.success
+	if (!dragModeActive()
+		&& _recognitionResult.success
 		&& !_dragging
 		&& !_recognitionResult.items.empty()
 		&& _showRecognitionResults

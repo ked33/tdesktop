@@ -788,6 +788,7 @@ private:
 	QPoint _mStart;
 	bool _pressed = false;
 	bool _dragMode = false;
+	bool _contentPanMoved = false;
 	bool _cursorOverriden = false;
 	int32 _dragging = 0;
 	QImage _staticContent;
