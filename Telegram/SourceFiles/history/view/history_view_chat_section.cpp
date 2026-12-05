@@ -3163,7 +3163,6 @@ void ChatWidget::setChooseReportMessagesDetails(
 		if (refresh) {
 			_bottom->setInReportMode(false);
 			_topBar->clearChooseMessagesForReport();
-			clearSelected();
 			updateControlsVisibility();
 			updateControlsGeometry();
 		}
@@ -3183,7 +3182,6 @@ void ChatWidget::activateChooseForReport() {
 	if (_inner) {
 		_inner->setChooseReportReason(_chooseForReport->reportInput);
 	}
-	clearSelected();
 	_bottom->setInReportMode(true);
 	updateTopBarChooseForReport();
 }

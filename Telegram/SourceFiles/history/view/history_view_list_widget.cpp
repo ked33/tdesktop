@@ -727,7 +727,15 @@ ListWidget::ListWidget(
 	}, lifetime());
 	_session->data().globalSelectedMessagesChanged(
 	) | rpl::on_next([this] {
-		refreshGlobalSelectedMessages();
+		if (!canUseGlobalSelectedMessages()) {
+			return;
+		} else if (usesGlobalSelectedMessages()) {
+			refreshGlobalSelectedMessages();
+		} else {
+			_selected.clear();
+			pushSelectedItems();
+			update();
+		}
 	}, lifetime());
 
 	setupThanosEffect();
@@ -2038,7 +2046,8 @@ bool ListWidget::overSelectedItems() const {
 }
 
 bool ListWidget::canUseGlobalSelectedMessages() const {
-	return (_context == Context::Replies);
+	return (_context == Context::History || _context == Context::Replies)
+		&& !_chooseForReportReason.has_value();
 }
 
 bool ListWidget::usesGlobalSelectedMessages() const {
@@ -2080,7 +2089,8 @@ auto ListWidget::effectiveSelectedMessages() const -> SelectedMap {
 }
 
 void ListWidget::refreshGlobalSelectedMessages() {
-	if (!canUseGlobalSelectedMessages()) {
+	if (!canUseGlobalSelectedMessages()
+		|| !GetEnhancedBool("keep_selected_messages_across_chats")) {
 		return;
 	} else if (!usesGlobalSelectedMessages()) {
 		if (!_selected.empty()) {
@@ -2315,10 +2325,17 @@ void ListWidget::cancelSelection() {
 
 void ListWidget::setChooseReportReason(Data::ReportInput reportInput) {
 	_chooseForReportReason = std::move(reportInput);
+	cancelSelection();
+	pushSelectedItems();
 }
 
 void ListWidget::clearChooseReportReason() {
+	if (!_chooseForReportReason) {
+		return;
+	}
+	cancelSelection();
 	_chooseForReportReason = std::nullopt;
+	refreshGlobalSelectedMessages();
 }
 
 void ListWidget::selectItem(not_null<HistoryItem*> item) {
