@@ -85,6 +85,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mainwidget.h"
 #include "mainwindow.h"
 #include "media/player/media_player_instance.h"
+#include "media/streaming/media_streaming_mpv.h"
 #include "payments/payments_reaction_process.h"
 #include "tgw/tgw_scroll.h"
 #include "tgw/tgw_selection.h"
@@ -2102,10 +2103,13 @@ void ListWidget::refreshGlobalSelectedMessages() {
 	}
 	auto selected = SelectedMap();
 	for (const auto &id : session().data().globalSelectedMessages()) {
-		if (const auto item = session().data().message(id);
-			item
-			&& viewForItem(item)
-			&& _delegate->listIsItemGoodForSelection(item)) {
+		const auto item = session().data().message(id);
+		if (!item || !_delegate->listIsItemGoodForSelection(item)) {
+			continue;
+		}
+		const auto group = session().data().groups().find(item);
+		if (viewForItem(item)
+			|| (group && viewForItem(group->items.front()))) {
 			selected.emplace(item->fullId(), selectionDataForItem(item));
 		}
 	}
@@ -2129,6 +2133,14 @@ int ListWidget::selectedItemsCount(const SelectedMap *items) const {
 		: int(items->size());
 }
 
+bool ListWidget::isSelected(
+		const SelectedMap &items,
+		FullMsgId itemId) const {
+	return changesGlobalSelectedMessages(&items)
+		? session().data().hasGlobalSelectedMessage(itemId)
+		: items.contains(itemId);
+}
+
 void ListWidget::syncGlobalSelectedMessage(
 		FullMsgId itemId,
 		SelectAction action) const {
@@ -2146,7 +2158,7 @@ bool ListWidget::isSelectedGroup(
 		const SelectedMap &applyTo,
 		not_null<const Data::Group*> group) const {
 	for (const auto &other : group->items) {
-		if (!applyTo.contains(other->fullId())) {
+		if (!isSelected(applyTo, other->fullId())) {
 			return false;
 		}
 	}
@@ -2159,7 +2171,7 @@ bool ListWidget::isSelectedAsGroup(
 	if (const auto group = session().data().groups().find(item)) {
 		return isSelectedGroup(applyTo, group);
 	}
-	return applyTo.contains(item->fullId());
+	return isSelected(applyTo, item->fullId());
 }
 
 bool ListWidget::isGoodForSelection(
@@ -2169,7 +2181,7 @@ bool ListWidget::isGoodForSelection(
 	if (!_delegate->listIsItemGoodForSelection(item)) {
 		return false;
 	}
-	if (!applyTo.contains(item->fullId())) {
+	if (!isSelected(applyTo, item->fullId())) {
 		++totalCount;
 	}
 	return (totalCount <= MessageSelectionLimit());
@@ -2179,13 +2191,10 @@ bool ListWidget::addToSelection(
 		SelectedMap &applyTo,
 		not_null<HistoryItem*> item) const {
 	const auto itemId = item->fullId();
-	auto [iterator, ok] = applyTo.try_emplace(
-		itemId,
-		SelectionData());
-	if (!ok) {
+	if (isSelected(applyTo, itemId)) {
 		return false;
 	}
-	iterator->second = selectionDataForItem(item);
+	applyTo.emplace(itemId, selectionDataForItem(item));
 	if (changesGlobalSelectedMessages(&applyTo)) {
 		syncGlobalSelectedMessage(itemId, SelectAction::Select);
 	}
@@ -2195,11 +2204,14 @@ bool ListWidget::addToSelection(
 bool ListWidget::removeFromSelection(
 		SelectedMap &applyTo,
 		FullMsgId itemId) const {
-	const auto removed = applyTo.remove(itemId);
-	if (removed && changesGlobalSelectedMessages(&applyTo)) {
+	if (!isSelected(applyTo, itemId)) {
+		return false;
+	}
+	applyTo.remove(itemId);
+	if (changesGlobalSelectedMessages(&applyTo)) {
 		syncGlobalSelectedMessage(itemId, SelectAction::Deselect);
 	}
-	return removed;
+	return true;
 }
 
 void ListWidget::changeSelection(
@@ -2208,7 +2220,7 @@ void ListWidget::changeSelection(
 		SelectAction action) const {
 	const auto itemId = item->fullId();
 	if (action == SelectAction::Invert) {
-		action = applyTo.contains(itemId)
+		action = isSelected(applyTo, itemId)
 			? SelectAction::Deselect
 			: SelectAction::Select;
 	}
@@ -2248,7 +2260,7 @@ void ListWidget::changeSelectionAsGroup(
 		for (const auto &other : group->items) {
 			addToSelection(applyTo, other);
 		}
-	} else {
+	} else if (action == SelectAction::Deselect) {
 		for (const auto &other : group->items) {
 			removeFromSelection(applyTo, other->fullId());
 		}
@@ -4034,7 +4046,9 @@ ListWidget::VideoUserpic *ListWidget::validateVideoUserpic(
 		not_null<PeerData*> peer) {
 	if (!peer->isPremium()
 		|| peer->userpicPhotoUnknown()
-		|| !peer->userpicHasVideo()) {
+		|| !peer->userpicHasVideo()
+		|| GetEnhancedBool("disable_premium_animation")
+		|| GetEnhancedBool("screenshot_mode")) {
 		_videoUserpics.remove(peer);
 		return nullptr;
 	}
@@ -4205,22 +4219,41 @@ void ListWidget::applyDragSelection() {
 }
 
 void ListWidget::applyDragSelection(SelectedMap &applyTo) const {
-	auto total = selectedItemsCount(&applyTo);
 	if (_dragSelectAction == DragSelectAction::Selecting) {
-		for (const auto &itemId : _dragSelected) {
-			if (!applyTo.contains(itemId)) {
-				if (total >= MessageSelectionLimit()) {
+		const auto applyItem = [&](not_null<HistoryItem*> item) {
+			if (!_dragSelected.contains(item->fullId())
+				|| isSelectedAsGroup(applyTo, item)) {
+				return true;
+			}
+			changeSelectionAsGroup(applyTo, item, SelectAction::Select);
+			return isSelectedAsGroup(applyTo, item)
+				&& (selectedItemsCount(&applyTo) < MessageSelectionLimit());
+		};
+		if (_dragSelectDirectionUp) {
+			for (auto i = _items.crbegin(); i != _items.crend(); ++i) {
+				if (!applyItem((*i)->data())) {
 					break;
 				}
-				if (const auto item = session().data().message(itemId);
-					item && isGoodForSelection(applyTo, item, total)) {
-					addToSelection(applyTo, item);
+			}
+		} else {
+			for (const auto &view : _items) {
+				if (!applyItem(view->data())) {
+					break;
 				}
 			}
 		}
 	} else if (_dragSelectAction == DragSelectAction::Deselecting) {
 		for (const auto &itemId : _dragSelected) {
-			removeFromSelection(applyTo, itemId);
+			if (const auto item = session().data().message(itemId)) {
+				const auto group = session().data().groups().find(item);
+				if (group && group->items.front() != item) {
+					continue;
+				}
+				changeSelectionAsGroup(
+					applyTo,
+					item,
+					SelectAction::Deselect);
+			}
 		}
 	}
 }
@@ -4676,6 +4709,11 @@ auto ListWidget::scrollKeyEvents() const
 
 void ListWidget::mouseDoubleClickEvent(QMouseEvent *e) {
 	registerReadMetricsActivity();
+	if (e->button() == Qt::LeftButton
+		&& startModifierClick(e->globalPos(), e->modifiers())) {
+		e->accept();
+		return;
+	}
 	mouseActionStart(e->globalPos(), e->button());
 	trySwitchToWordSelection();
 	if (!ClickHandler::getActive()
@@ -5008,6 +5046,116 @@ void ListWidget::reactionChosen(ChosenReaction reaction) {
 	}
 }
 
+auto ListWidget::resolveModifierClickAction(
+		Qt::KeyboardModifiers modifiers) const
+-> ModifierClickAction {
+	if (modifiers == Qt::AltModifier) {
+		return ModifierClickAction::CopyLink;
+	} else if (modifiers == Qt::ControlModifier) {
+		return ModifierClickAction::StreamInMpv;
+	}
+	return ModifierClickAction::None;
+}
+
+HistoryItem *ListWidget::modifierClickItem() const {
+	return _overElement
+		? LookupItemByPoint(_overElement, _overState.point).get()
+		: nullptr;
+}
+
+DocumentData *ListWidget::modifierClickDocument(
+		not_null<HistoryItem*> item) const {
+	const auto link = ClickHandler::getActive();
+	const auto linkDocument = link
+		? reinterpret_cast<DocumentData*>(
+			link->property(kDocumentLinkMediaProperty).toULongLong())
+		: nullptr;
+	if (linkDocument) {
+		return linkDocument;
+	}
+	const auto media = item->media();
+	const auto document = media ? media->document() : nullptr;
+	if (document) {
+		return document;
+	}
+	const auto viewMedia = (_overElement
+		&& _overElement->data() == item
+		&& _overState.pointState != PointState::GroupPart)
+		? _overElement->media()
+		: nullptr;
+	return viewMedia ? viewMedia->getDocument() : nullptr;
+}
+
+bool ListWidget::startModifierClick(
+		const QPoint &globalPosition,
+		Qt::KeyboardModifiers modifiers) {
+	const auto action = resolveModifierClickAction(modifiers);
+	if (action == ModifierClickAction::None) {
+		return false;
+	}
+
+	mouseActionUpdate(globalPosition);
+	const auto item = modifierClickItem();
+	if (!item) {
+		return false;
+	}
+	if (action == ModifierClickAction::CopyLink) {
+		if (!item->hasDirectLink()) {
+			return false;
+		}
+	} else if (!::Media::Streaming::Mpv::CanOpenVideoMessageInMpv(
+			item,
+			modifierClickDocument(item))) {
+		return false;
+	}
+
+	mouseActionCancel();
+	ClickHandler::unpressed();
+	_modifierClickAction = action;
+	_modifierClickStartPosition = globalPosition;
+	_modifierClickItemId = item->fullId();
+	return true;
+}
+
+bool ListWidget::finishModifierClick(
+		const QPoint &globalPosition,
+		Qt::MouseButton button,
+		Qt::KeyboardModifiers modifiers) {
+	const auto action = base::take(_modifierClickAction);
+	if (action == ModifierClickAction::None) {
+		return false;
+	}
+	const auto itemId = base::take(_modifierClickItemId);
+	mouseActionUpdate(globalPosition);
+	const auto item = modifierClickItem();
+	if (button != Qt::LeftButton
+		|| action == ModifierClickAction::Cancelled
+		|| action != resolveModifierClickAction(modifiers)
+		|| (globalPosition - _modifierClickStartPosition).manhattanLength()
+			>= QApplication::startDragDistance()
+		|| !rect().contains(mapFromGlobal(globalPosition))
+		|| !item
+		|| item->fullId() != itemId) {
+		return true;
+	}
+	if (action == ModifierClickAction::CopyLink) {
+		CopyPostLink(controller(), itemId, _context);
+		return true;
+	}
+
+	const auto result = ::Media::Streaming::Mpv::OpenVideoMessageInMpv(
+		item,
+		modifierClickDocument(item));
+	if (result == ::Media::Streaming::Mpv::OpenResult::PlayerNotFound) {
+		controller()->showToast(
+			tr::lng_context_stream_in_mpv_not_found(tr::now));
+	} else if (result == ::Media::Streaming::Mpv::OpenResult::Failed) {
+		controller()->showToast(
+			tr::lng_context_stream_in_mpv_failed(tr::now));
+	}
+	return true;
+}
+
 void ListWidget::mousePressEvent(QMouseEvent *e) {
 	_widgetSelection->listPress(e->button(), bool(_menu));
 	if (_menu) {
@@ -5031,6 +5179,11 @@ void ListWidget::mousePressEvent(QMouseEvent *e) {
 	}
 	_mouseActive = true;
 	registerReadMetricsActivity();
+	if (e->button() == Qt::LeftButton
+		&& startModifierClick(e->globalPos(), e->modifiers())) {
+		e->accept();
+		return;
+	}
 	mouseActionStart(e->globalPos(), e->button());
 }
 
@@ -5319,8 +5472,11 @@ void ListWidget::mouseMoveEvent(QMouseEvent *e) {
 		return;
 	}
 	auto buttonsPressed = (e->buttons() & (Qt::LeftButton | Qt::MiddleButton));
-	if (!buttonsPressed && _mouseAction != MouseAction::None) {
+	if (!buttonsPressed
+		&& (_mouseAction != MouseAction::None
+			|| _modifierClickAction != ModifierClickAction::None)) {
 		mouseReleaseEvent(e);
+		return;
 	}
 	if (reallyMoved) {
 		_mouseActive = true;
@@ -5333,6 +5489,18 @@ void ListWidget::mouseMoveEvent(QMouseEvent *e) {
 		}
 	}
 	mouseActionUpdate(e->globalPos());
+	if (_modifierClickAction == ModifierClickAction::None
+		|| _modifierClickAction == ModifierClickAction::Cancelled) {
+		return;
+	}
+	const auto item = modifierClickItem();
+	if ((e->globalPos() - _modifierClickStartPosition).manhattanLength()
+			>= QApplication::startDragDistance()
+		|| !item
+		|| item->fullId() != _modifierClickItemId
+		|| resolveModifierClickAction(e->modifiers()) != _modifierClickAction) {
+		_modifierClickAction = ModifierClickAction::Cancelled;
+	}
 }
 
 void ListWidget::mouseReleaseEvent(QMouseEvent *e) {
@@ -5346,6 +5514,13 @@ void ListWidget::mouseReleaseEvent(QMouseEvent *e) {
 		return;
 	}
 	registerReadMetricsActivity();
+	if (finishModifierClick(e->globalPos(), e->button(), e->modifiers())) {
+		if (!rect().contains(e->pos())) {
+			leaveEvent(e);
+		}
+		e->accept();
+		return;
+	}
 	mouseActionFinish(e->globalPos(), e->button());
 	_widgetTouch->mouseRelease(e->button());
 	if (!rect().contains(e->pos())) {
@@ -5569,6 +5744,20 @@ void ListWidget::updateDragSelection(
 	const auto actionBefore = _dragSelectAction;
 	ensureDragSelectAction(from, till);
 	changed |= (_dragSelectAction != actionBefore);
+	if (_dragSelectAction == DragSelectAction::Selecting
+		&& !_dragSelected.empty()) {
+		auto preview = effectiveSelectedMessages();
+		applyDragSelection(preview);
+		for (auto i = begin(_dragSelected); i != end(_dragSelected);) {
+			const auto item = session().data().message(*i);
+			if (item && isSelectedAsGroup(preview, item)) {
+				++i;
+			} else {
+				i = _dragSelected.erase(i);
+				changed = true;
+			}
+		}
+	}
 	if (changed) {
 		pushPreviewSelectedItems();
 	}
@@ -5609,6 +5798,8 @@ void ListWidget::mouseActionStart(
 		const QPoint &globalPosition,
 		Qt::MouseButton button,
 		bool fromTouch) {
+	_modifierClickAction = ModifierClickAction::None;
+	_modifierClickItemId = FullMsgId();
 	mouseActionUpdate(globalPosition);
 	if (button != Qt::LeftButton) {
 		_widgetTouch->mousePress(button);
@@ -5756,6 +5947,9 @@ void ListWidget::mouseActionUpdate(const QPoint &globalPosition) {
 }
 
 void ListWidget::mouseActionCancel() {
+	if (_modifierClickAction != ModifierClickAction::None) {
+		_modifierClickAction = ModifierClickAction::Cancelled;
+	}
 	_pressState = MouseState();
 	_pressItemExact = nullptr;
 	_mouseAction = MouseAction::None;

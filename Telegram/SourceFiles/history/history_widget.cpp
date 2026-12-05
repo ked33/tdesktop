@@ -115,6 +115,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/reactions/history_view_reactions_button.h"
 #include "history/view/history_view_chat_section.h"
 #include "history/view/history_view_contact_status.h"
+#include "history/view/history_view_context_menu.h"
 #include "history/view/history_view_cursor_state.h"
 #include "history/view/history_view_draw_to_reply.h"
 #include "history/view/history_view_element.h"
@@ -502,7 +503,6 @@ constexpr auto kCommonModifiers = 0
 	| Qt::MetaModifier
 	| Qt::ControlModifier;
 const auto kPsaAboutPrefix = "cloud_lng_about_psa_";
-constexpr auto kBotApiChannelPrefix = uint64(1000000000000);
 
 [[nodiscard]] bool IsEditNavigationModifiers(Qt::KeyboardModifiers modifiers) {
 	const auto mask = kCommonModifiers | Qt::AltModifier;
@@ -528,67 +528,6 @@ constexpr auto kBotApiChannelPrefix = uint64(1000000000000);
 		}
 	}
 	return QString();
-}
-
-[[nodiscard]] PeerData *ResolveQuickCopyTarget(
-		Main::Session &session,
-		const QString &token) {
-	const auto trimmed = token.trimmed();
-	if (trimmed.compare(u"Saved Messages"_q, Qt::CaseInsensitive) == 0) {
-		return session.user().get();
-	}
-	auto ok = false;
-	auto peerId = PeerId();
-	if (trimmed.startsWith('-')) {
-		const auto absolute = trimmed.mid(1).toULongLong(&ok);
-		if (!ok || !absolute) {
-			return nullptr;
-		}
-		if (trimmed.startsWith(u"-100"_q)) {
-			if (absolute <= kBotApiChannelPrefix) {
-				return nullptr;
-			}
-			peerId = peerFromChannel(ChannelId(
-				absolute - kBotApiChannelPrefix));
-		} else {
-			peerId = peerFromChat(ChatId(absolute));
-		}
-	} else {
-		const auto userId = trimmed.toULongLong(&ok);
-		if (!ok || !userId) {
-			return nullptr;
-		}
-		peerId = peerFromUser(UserId(userId));
-	}
-	return session.data().peerLoaded(peerId);
-}
-
-[[nodiscard]] std::vector<not_null<Data::Thread*>> ResolveQuickCopyTargets(
-		Main::Session &session,
-		const QString &targets,
-		int &skipped) {
-	auto result = std::vector<not_null<Data::Thread*>>();
-	auto added = std::vector<PeerId>();
-	for (const auto &part : targets.split(QChar(','), Qt::SkipEmptyParts)) {
-		const auto peer = ResolveQuickCopyTarget(session, part);
-		if (!peer) {
-			++skipped;
-			continue;
-		}
-		auto duplicate = false;
-		for (const auto &id : added) {
-			if (id == peer->id) {
-				duplicate = true;
-				break;
-			}
-		}
-		if (duplicate) {
-			continue;
-		}
-		added.push_back(peer->id);
-		result.push_back(peer->owner().history(peer));
-	}
-	return result;
 }
 
 } // namespace
@@ -12112,101 +12051,15 @@ void HistoryWidget::quickCopySelected() {
 	if (!_list) {
 		return;
 	}
-	const auto ids = getSelectedItems();
-	if (ids.empty()) {
-		return;
-	}
-	const auto first = session().data().message(ids[0]);
-	if (!first) {
-		return;
-	}
-	const auto targetsText = GetEnhancedString("quick_copy_targets").trimmed();
-	if (targetsText.isEmpty()) {
-		Api::ReportSelectedActionError(&session(), controller()->uiShow(),
-			tr::lng_selected_quick_copy_to(tr::now),
-			tr::lng_quick_copy_targets_none(tr::now));
-		return;
-	}
-
-	auto skipped = 0;
-	const auto targets = ResolveQuickCopyTargets(
-		session(),
-		targetsText,
-		skipped);
-	if (targets.empty()) {
-		Api::ReportSelectedActionError(&session(), controller()->uiShow(),
-			tr::lng_selected_quick_copy_to(tr::now),
-			tr::lng_quick_copy_targets_none(tr::now));
-		return;
-	}
-
-	const auto sourceHistory = first->history();
-	const auto resolved = sourceHistory->resolveForwardDraft({
-		.ids = ids,
-		.options = Data::ForwardOptions::NoSenderNames,
-	});
-	if (resolved.items.empty()) {
-		return;
-	}
-
-	auto sendTargets = std::vector<not_null<Data::Thread*>>();
-	for (const auto &thread : targets) {
-		const auto error = GetErrorForSending(
-			thread,
-			{ .forward = &resolved.items });
-		if (error) {
-			Api::ReportSelectedActionError(&session(), controller()->uiShow(),
-				tr::lng_selected_quick_copy_to(tr::now), error.text);
-			++skipped;
-			continue;
-		}
-		sendTargets.push_back(thread);
-	}
-	if (sendTargets.empty()) {
-		Api::ReportSelectedActionError(&session(), controller()->uiShow(),
-			tr::lng_selected_quick_copy_to(tr::now),
-			tr::lng_quick_copy_targets_none(tr::now));
-		return;
-	}
-
-	const auto progress = Api::SelectedAction::Start(&session(),
-		controller()->uiShow(), tr::lng_selected_quick_copy_to(tr::now), int(ids.size()));
-	progress->skip(skipped, u"Unavailable destinations"_q);
-	struct QuickCopyState {
-		int requestsLeft = 0;
-	};
-	const auto state = std::make_shared<QuickCopyState>();
-	state->requestsLeft = int(sendTargets.size());
-
-	const auto sourceLinks = std::make_shared<Api::SourceLinkTracker>(
-		&session(),
-		resolved.items,
-		progress);
-	sourceLinks->finish(!skipped
-		&& ranges::none_of(resolved.items, [](not_null<HistoryItem*> item) {
-			return item->isSavedMusicItem();
-		}));
-
 	const auto weak = base::make_weak(this);
-	for (const auto &thread : sendTargets) {
-		auto action = Api::SendAction(thread);
-		action.clearDraft = false;
-		action.generateLocal = false;
-		action.progress = progress;
-		auto copy = Data::ResolvedForwardDraft{
-			.items = resolved.items,
-			.options = resolved.options,
-		};
-		session().api().forwardMessages(std::move(copy), action, [=] {
-			if (--state->requestsLeft) {
-				return;
-			}
+	HistoryView::QuickCopySelectedMessages(
+		controller(),
+		getSelectedItems(),
+		[=] {
 			if (const auto strong = weak.get()) {
 				strong->clearSelected();
 			}
-			progress->finish();
-		}, sourceLinks);
-	}
+		});
 }
 
 void HistoryWidget::mergeForwardSelected() {

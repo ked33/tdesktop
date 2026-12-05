@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "base/unique_qptr.h"
+#include "data/data_types.h"
 #include "history/view/history_view_element.h"
 
 namespace Data {
@@ -81,6 +82,11 @@ void AddPostLinkAction(
 	not_null<Window::SessionController*> controller,
 	not_null<HistoryItem*> item,
 	Context context);
+
+void QuickCopySelectedMessages(
+	not_null<Window::SessionController*> controller,
+	MessageIdsList ids,
+	Fn<void()> done);
 
 void CopyPostLink(
 	not_null<Window::SessionController*> controller,

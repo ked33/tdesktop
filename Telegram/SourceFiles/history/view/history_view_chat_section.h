@@ -537,6 +537,7 @@ private:
 	void joinChannelAction();
 	void joinGroupAction();
 	void toggleMuteUnmute();
+	void goToDiscussionGroup();
 	void reportSelectedMessages();
 	void updateTopBarChooseForReport();
 	[[nodiscard]] bool isChoosingTheme() const;

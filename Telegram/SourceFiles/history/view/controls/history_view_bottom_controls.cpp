@@ -155,6 +155,17 @@ void BottomControls::updateControlsVisibility() {
 		toggleOne(_muteUnmute.get());
 		toggleOne(_botStart.get());
 		toggleOne(_unblock.get());
+		if (_discuss) {
+			const auto discuss = shown
+				&& (shown == _joinChannel.get() || shown == _muteUnmute.get())
+				&& hasDiscussionGroup();
+			if (!discuss) {
+				_discuss->hide();
+			} else if (_discuss->isHidden()) {
+				_discuss->clearState();
+				_discuss->show();
+			}
+		}
 	};
 	const auto active = isButtonActive();
 	if (active) {
@@ -178,6 +189,7 @@ void BottomControls::updateControlsVisibility() {
 	}
 	_isButtonActive = active;
 	recomputeContentHeight();
+	updateControlsGeometry();
 }
 
 bool BottomControls::isButtonActive() const {
@@ -243,6 +255,10 @@ void BottomControls::setupButtons() {
 			this,
 			tr::lng_channel_mute(tr::now, tr::upper),
 			st::historyComposeButton);
+		_discuss = std::make_unique<Ui::FlatButton>(
+			this,
+			tr::lng_channel_discuss(tr::now, tr::upper),
+			st::historyComposeButton);
 		_reportMessages = std::make_unique<Ui::FlatButton>(
 			this,
 			QString(),
@@ -251,6 +267,7 @@ void BottomControls::setupButtons() {
 		_botStart->hide();
 		_joinChannel->hide();
 		_muteUnmute->hide();
+		_discuss->hide();
 		_reportMessages->hide();
 		_unblock->setClickedCallback([=] {
 			_actionRequests.fire(BottomControlsAction::Unblock);
@@ -263,6 +280,9 @@ void BottomControls::setupButtons() {
 		});
 		_muteUnmute->setClickedCallback([=] {
 			_actionRequests.fire(BottomControlsAction::MuteUnmute);
+		});
+		_discuss->setClickedCallback([=] {
+			_actionRequests.fire(BottomControlsAction::Discuss);
 		});
 		_reportMessages->setClickedCallback([=] {
 			_actionRequests.fire(BottomControlsAction::Report);
@@ -329,18 +349,25 @@ void BottomControls::setupOverlayIconButton(
 		not_null<Ui::IconButton*> button,
 		bool alignRight,
 		Fn<void()> refresh) {
-	widthValue() | rpl::on_next([=](int width) {
+	rpl::merge(
+		_muteUnmute->widthValue(),
+		_joinChannel->widthValue(),
+		_discuss->widthValue()
+	) | rpl::on_next([=] {
 		if (alignRight) {
-			button->moveToRight(0, 0, width);
+			button->moveToRight(0, 0);
 		} else {
-			button->moveToLeft(0, 0, width);
+			button->moveToLeft(0, 0);
 		}
 	}, button->lifetime());
 	rpl::combine(
 		_muteUnmute->shownValue(),
-		_joinChannel->shownValue()
-	) | rpl::on_next([=](bool muteUnmute, bool joinChannel) {
-		const auto newParent = (muteUnmute && !joinChannel)
+		_joinChannel->shownValue(),
+		_discuss->shownValue()
+	) | rpl::on_next([=](bool muteUnmute, bool joinChannel, bool discuss) {
+		const auto newParent = (alignRight && discuss)
+			? _discuss.get()
+			: (muteUnmute && !joinChannel)
 			? _muteUnmute.get()
 			: (joinChannel && !muteUnmute)
 			? _joinChannel.get()
@@ -579,12 +606,23 @@ bool BottomControls::isReportMessages() const {
 	return (_mode == BottomControlsMode::History) && _inReportMode;
 }
 
+bool BottomControls::hasDiscussionGroup() const {
+	const auto channel = _peer ? _peer->asChannel() : nullptr;
+	return channel
+		&& channel->isBroadcast()
+		&& (channel->flags() & ChannelDataFlag::HasLink);
+}
+
 bool BottomControls::isChoosingTheme() const {
 	return false;
 }
 
 void BottomControls::resizeEvent(QResizeEvent *e) {
 	RpWidget::resizeEvent(e);
+	updateControlsGeometry();
+}
+
+void BottomControls::updateControlsGeometry() {
 	const auto w = width();
 	if (_openChatButton) {
 		_openChatButton->setGeometry(0, 0, w, _openChatButton->height());
@@ -595,6 +633,14 @@ void BottomControls::resizeEvent(QResizeEvent *e) {
 		return;
 	}
 	const auto fullRect = QRect(0, 0, w, st::historyComposeButton.height);
+	const auto primaryWidth = (_discuss && !_discuss->isHidden())
+		? w / 2
+		: w;
+	const auto primaryRect = myrtlrect(
+		0,
+		0,
+		primaryWidth,
+		st::historyComposeButton.height);
 	if (_botStart) {
 		_botStart->setGeometry(fullRect);
 	}
@@ -602,13 +648,20 @@ void BottomControls::resizeEvent(QResizeEvent *e) {
 		_unblock->setGeometry(fullRect);
 	}
 	if (_joinChannel) {
-		_joinChannel->setGeometry(fullRect);
+		_joinChannel->setGeometry(primaryRect);
 	}
 	if (_joinGroup) {
 		_joinGroup->setGeometry(fullRect);
 	}
 	if (_muteUnmute) {
-		_muteUnmute->setGeometry(fullRect);
+		_muteUnmute->setGeometry(primaryRect);
+	}
+	if (_discuss) {
+		_discuss->setGeometry(myrtlrect(
+			primaryWidth,
+			0,
+			w - primaryWidth,
+			st::historyComposeButton.height));
 	}
 	if (_reportMessages) {
 		_reportMessages->setGeometry(fullRect);

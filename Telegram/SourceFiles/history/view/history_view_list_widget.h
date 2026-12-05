@@ -719,6 +719,12 @@ private:
 		PrepareSelect,
 		Selecting,
 	};
+	enum class ModifierClickAction {
+		None,
+		Cancelled,
+		CopyLink,
+		StreamInMpv,
+	};
 	enum class SelectAction {
 		Select,
 		Deselect,
@@ -795,6 +801,18 @@ private:
 
 	void showContextMenu(QContextMenuEvent *e, bool showFromTouch = false);
 	void reactionChosen(ChosenReaction reaction);
+	[[nodiscard]] ModifierClickAction resolveModifierClickAction(
+		Qt::KeyboardModifiers modifiers) const;
+	[[nodiscard]] HistoryItem *modifierClickItem() const;
+	[[nodiscard]] DocumentData *modifierClickDocument(
+		not_null<HistoryItem*> item) const;
+	[[nodiscard]] bool startModifierClick(
+		const QPoint &globalPosition,
+		Qt::KeyboardModifiers modifiers);
+	[[nodiscard]] bool finishModifierClick(
+		const QPoint &globalPosition,
+		Qt::MouseButton button,
+		Qt::KeyboardModifiers modifiers);
 
 	void touchResetSpeed();
 	void touchUpdateSpeed();
@@ -875,6 +893,7 @@ private:
 	void refreshGlobalSelectedMessages();
 	bool changesGlobalSelectedMessages(const SelectedMap *items) const;
 	int selectedItemsCount(const SelectedMap *items) const;
+	bool isSelected(const SelectedMap &items, FullMsgId itemId) const;
 	void syncGlobalSelectedMessage(
 		FullMsgId itemId,
 		SelectAction action) const;
@@ -1106,8 +1125,11 @@ private:
 	rpl::variable<QString> _barText;
 
 	MouseAction _mouseAction = MouseAction::None;
+	ModifierClickAction _modifierClickAction = ModifierClickAction::None;
 	TextSelectType _mouseSelectType = TextSelectType::Letters;
 	QPoint _mousePosition;
+	QPoint _modifierClickStartPosition;
+	FullMsgId _modifierClickItemId;
 	MouseState _overState;
 	MouseState _pressState;
 	Element *_overElement = nullptr;

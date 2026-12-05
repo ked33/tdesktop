@@ -28,6 +28,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "chat_helpers/tabbed_selector.h"
 #include "core/application.h"
 #include "core/click_handler_types.h"
+#include "core/enhanced_settings.h"
 #include "core/mime_type.h"
 #include "core/shortcuts.h"
 #include "data/business/data_shortcut_messages.h"
@@ -64,6 +65,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/controls/history_view_suggest_options.h"
 #include "history/view/controls/history_view_top_controls.h"
 #include "history/view/history_view_about_view.h"
+#include "history/view/history_view_context_menu.h"
 #include "history/view/history_view_cursor_state.h"
 #include "history/view/history_view_draw_to_reply.h"
 #include "history/view/history_view_group_members_widget.h"
@@ -394,14 +396,16 @@ ChatWidget::ChatWidget(
 			? rpl::single(rpl::empty_value()) | rpl::then(
 				session().scheduledMessages().updates(_topic->owningHistory())
 			) | rpl::map([=] {
-				return session().scheduledMessages().hasFor(_topic);
+				return GetEnhancedBool("show_scheduled_button")
+					|| session().scheduledMessages().hasFor(_topic);
 			}) | rpl::type_erased
 			: (_repliesRootId || _sublist)
 			? (rpl::single(false) | rpl::type_erased)
 			: rpl::single(rpl::empty_value()) | rpl::then(
 				session().scheduledMessages().updates(_history)
 			) | rpl::map([=] {
-				return session().scheduledMessages().count(_history) > 0;
+				return GetEnhancedBool("show_scheduled_button")
+					|| session().scheduledMessages().count(_history) > 0;
 			}) | rpl::type_erased,
 		.currentSuggest = [=] { return suggestOptions(); },
 		.processShortcut = [=](QString shortcut) {
@@ -520,6 +524,13 @@ ChatWidget::ChatWidget(
 	_topBar->savedMessagesSelectionRequest(
 	) | rpl::on_next([=] {
 		confirmForwardSelectedToSavedMessages();
+	}, _topBar->lifetime());
+	_topBar->quickCopySelectionRequest(
+	) | rpl::on_next([=] {
+		QuickCopySelectedMessages(
+			controller,
+			_inner->getSelectedIds(),
+			crl::guard(this, [=] { clearSelected(); }));
 	}, _topBar->lifetime());
 	_topBar->mergeForwardSelectionRequest(
 	) | rpl::on_next([=] {
@@ -882,6 +893,9 @@ ChatWidget::ChatWidget(
 		case BottomControlsAction::MuteUnmute:
 			toggleMuteUnmute();
 			break;
+		case BottomControlsAction::Discuss:
+			goToDiscussionGroup();
+			break;
 		case BottomControlsAction::Report:
 			reportSelectedMessages();
 			break;
@@ -907,6 +921,7 @@ ChatWidget::ChatWidget(
 			| PeerUpdateFlag::IsBlocked
 			| PeerUpdateFlag::Notifications
 			| PeerUpdateFlag::ChannelAmIn
+			| PeerUpdateFlag::DiscussionLink
 			| PeerUpdateFlag::BotStartToken
 			| PeerUpdateFlag::FullInfo
 			| PeerUpdateFlag::Members
@@ -3148,6 +3163,14 @@ void ChatWidget::toggleMuteUnmute() {
 		.forever = !wasMuted,
 	};
 	session().data().notifySettings().update(_peer, muteForSeconds);
+}
+
+void ChatWidget::goToDiscussionGroup() {
+	const auto channel = _peer->asChannel();
+	const auto chat = channel ? channel->discussionLink() : nullptr;
+	if (chat) {
+		controller()->showPeerHistory(chat, Window::SectionShow::Way::Forward);
+	}
 }
 
 void ChatWidget::setChooseReportMessagesDetails(
@@ -6422,6 +6445,14 @@ void ChatWidget::setupShortcuts() {
 			&& (Core::App().activeWindow() == &controller()->window());
 	}) | rpl::on_next([=](not_null<Shortcuts::Request*> request) {
 		using Command = Shortcuts::Command;
+		request->check(Command::FastForward, 1) && request->handle([=] {
+			confirmForwardSelected();
+			return true;
+		});
+		request->check(Command::FastCopy, 1) && request->handle([=] {
+			confirmForwardNoQuoteSelected();
+			return true;
+		});
 		request->check(Command::Search, 1) && request->handle([=] {
 			searchRequested();
 			return true;
