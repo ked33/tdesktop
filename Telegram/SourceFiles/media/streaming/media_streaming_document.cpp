@@ -418,9 +418,7 @@ void Document::handleError(Error &&error) {
 	if (_document) {
 		const auto failedVideo = (error == Error::NotStreamable)
 			&& (_document->isVideoFile() || _document->isAnimation());
-		if (error == Error::NotStreamable) {
-			_document->setNotSupportsStreaming();
-		} else if (error == Error::OpenFailed) {
+		if (error == Error::OpenFailed) {
 			_document->setInappPlaybackFailed();
 		}
 		if (failedVideo || error == Error::LoadFailed) {

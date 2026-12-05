@@ -476,7 +476,7 @@ void ShareBox::prepare() {
 	Ui::SendPendingMoveResizeEvents(_select);
 
 	auto title = rpl::combine(
-		header,
+		std::move(header),
 		_destinationTitle.value(),
 		[](QString title, QString nested) {
 			return nested.isEmpty() ? title : nested;
