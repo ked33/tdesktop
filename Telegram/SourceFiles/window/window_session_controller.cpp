@@ -95,6 +95,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/history_view_subsection_tabs.h"
 #include "info/channel_statistics/earn/earn_icons.h"
 #include "lang/lang_keys.h"
+#include "logs_media_navigation.h"
 #include "main/main_app_config.h"
 #include "main/main_domain.h"
 #include "main/main_session.h"
@@ -3393,6 +3394,11 @@ void SessionController::showPeerHistory(
 void SessionController::showMessage(
 		not_null<const HistoryItem*> item,
 		const SectionShow &params) {
+	MEDIA_NAVIGATION_LOG(("navigation show-message window=%1 peer=%2 msg=%3 background=%4")
+		.arg(qulonglong(quintptr(_window.get())))
+		.arg(item->fullId().peer.value)
+		.arg(item->id.bare)
+		.arg(params.activation == anim::activation::background));
 	_window->invokeForSessionController(
 		&item->history()->session().account(),
 		item->history()->peer,
@@ -3652,6 +3658,13 @@ void SessionController::openPhoto(
 		not_null<PhotoData*> photo,
 		MessageContext message,
 		const Data::StoriesContext *stories) {
+	if (message.id) {
+		MEDIA_NAVIGATION_CAPTURE(("media photo-request window=%1 peer=%2 msg=%3 topic=%4")
+			.arg(qulonglong(quintptr(_window.get())))
+			.arg(message.id.peer.value)
+			.arg(message.id.msg.bare)
+			.arg(message.topicRootId.bare));
+	}
 	const auto item = session().data().message(message.id);
 	if (openSharedStory(item) || openFakeItemStory(message.id, stories)) {
 		return;
@@ -3692,6 +3705,18 @@ void SessionController::openDocument(
 		const Data::StoriesContext *stories,
 		std::optional<TimeId> videoTimestampOverride,
 		Fn<void()> opened) {
+	if (message.id && (showInMediaView
+		|| document->isVideoFile()
+		|| document->isVideoMessage())) {
+		MEDIA_NAVIGATION_CAPTURE(("media document-request window=%1 peer=%2 "
+			"msg=%3 topic=%4 video=%5 viewer=%6")
+			.arg(qulonglong(quintptr(_window.get())))
+			.arg(message.id.peer.value)
+			.arg(message.id.msg.bare)
+			.arg(message.topicRootId.bare)
+			.arg(document->isVideoFile() || document->isVideoMessage())
+			.arg(showInMediaView));
+	}
 	const auto item = session().data().message(message.id);
 	if (openSharedStory(item) || openFakeItemStory(message.id, stories)) {
 		return;

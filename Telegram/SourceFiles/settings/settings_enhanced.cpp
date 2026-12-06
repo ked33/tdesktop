@@ -1765,6 +1765,23 @@ namespace Settings {
 		trackSearch(
 			AddButtonWithIcon(
 				container,
+				tr::lng_settings_media_navigation_diagnostic_logs(),
+				st::settingsButtonNoIcon
+			),
+			u"enhanced/media_navigation_diagnostic_logs"_q)->toggleOn(
+			rpl::single(EnhancedSettings::MediaNavigationDiagnosticLogsEnabled())
+				| rpl::then(EnhancedSettings::MediaNavigationDiagnosticLogsChanges())
+		)->toggledChanges(
+		) | rpl::on_next([](bool toggled) {
+			EnhancedSettings::SetMediaNavigationDiagnosticLogsEnabled(toggled);
+		}, container->lifetime());
+		AddDividerText(
+			container,
+			tr::lng_settings_media_navigation_diagnostic_logs_about());
+
+		trackSearch(
+			AddButtonWithIcon(
+				container,
 				tr::lng_settings_online_playback_debug_logs(),
 				st::settingsButtonNoIcon
 			),
@@ -1952,6 +1969,11 @@ namespace Settings {
 			"media_load_debug_logs",
 			tr::lng_settings_media_load_debug_logs(tr::now),
 			{ tr::lng_settings_media_load_debug_logs_about(tr::now) });
+		addToggle(
+			u"enhanced/media_navigation_diagnostic_logs"_q,
+			tr::lng_settings_media_navigation_diagnostic_logs(tr::now),
+			EnhancedSettings::MediaNavigationDiagnosticLogsEnabled(),
+			{ tr::lng_settings_media_navigation_diagnostic_logs_about(tr::now) });
 		addBool(
 			"online_playback_debug_logs",
 			tr::lng_settings_online_playback_debug_logs(tr::now));

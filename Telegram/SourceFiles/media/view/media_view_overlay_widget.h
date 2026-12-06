@@ -330,7 +330,8 @@ private:
 	void hideControls(bool force = false);
 	void subscribeToScreenGeometry();
 
-	void toMessage();
+	void logMediaNavigation(const char *event, bool capture = false) const;
+	void toMessage(const char *source);
 	void saveAs();
 	void downloadMedia();
 	void saveCancel();

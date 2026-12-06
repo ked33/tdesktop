@@ -9,6 +9,7 @@ https://github.com/TDesktop-x64/tdesktop/blob/dev/LEGAL
 #include <QtCore/QSaveFile>
 #include "core/message_folding.h"
 
+#include "logs_media_navigation.h"
 #include "mainwindow.h"
 #include "mainwidget.h"
 #include "window/window_controller.h"
@@ -49,6 +50,18 @@ namespace EnhancedSettings {
 		rpl::event_stream<bool> &MediaLoadDebugLogsEvents() {
 			static auto events = rpl::event_stream<bool>();
 			return events;
+		}
+
+		rpl::event_stream<bool> &MediaNavigationDiagnosticLogsEvents() {
+			static auto events = rpl::event_stream<bool>();
+			return events;
+		}
+
+		void NotifyMediaNavigationDiagnosticLogsChanged(bool enabled) {
+			if (!enabled) {
+				Logs::ResetMediaNavigation();
+			}
+			MediaNavigationDiagnosticLogsEvents().fire_copy(enabled);
 		}
 
 		rpl::event_stream<bool> &DownloadLimitToastsEvents() {
@@ -216,6 +229,7 @@ namespace EnhancedSettings {
 				ensureBool(qsl("mpv_streaming_debug_logs"), false);
 				ensureBool(qsl("online_playback_debug_logs"), false);
 			ensureBool(u"media_load_debug_logs"_q, false);
+			ensureBool(u"media_navigation_diagnostic_logs"_q, true);
 			ensureBool(u"download_limit_toasts"_q, true);
 			ensureInt(u"download_limit_toast_mode"_q, 0);
 			ensureInt(u"media_preview_concurrent_requests"_q, 0);
@@ -475,6 +489,24 @@ namespace EnhancedSettings {
 		SetEnhancedValue(u"media_load_debug_logs"_q, enabled);
 		Write();
 		MediaLoadDebugLogsEvents().fire_copy(enabled);
+	}
+
+	bool MediaNavigationDiagnosticLogsEnabled() {
+		static const auto key = u"media_navigation_diagnostic_logs"_q;
+		return gEnhancedOptions.value(key, true).toBool();
+	}
+
+	rpl::producer<bool> MediaNavigationDiagnosticLogsChanges() {
+		return MediaNavigationDiagnosticLogsEvents().events();
+	}
+
+	void SetMediaNavigationDiagnosticLogsEnabled(bool enabled) {
+		if (MediaNavigationDiagnosticLogsEnabled() == enabled) {
+			return;
+		}
+		SetEnhancedValue(u"media_navigation_diagnostic_logs"_q, enabled);
+		NotifyMediaNavigationDiagnosticLogsChanged(enabled);
+		Write();
 	}
 
 	bool DownloadLimitToastsEnabled() {
@@ -1076,6 +1108,7 @@ namespace EnhancedSettings {
 			settings.insert(qsl("mpv_streaming_debug_logs"), false);
 			settings.insert(qsl("online_playback_debug_logs"), false);
 		settings.insert(u"media_load_debug_logs"_q, false);
+		settings.insert(u"media_navigation_diagnostic_logs"_q, true);
 		settings.insert(u"download_limit_toasts"_q, true);
 		settings.insert(u"download_limit_toast_mode"_q, 0);
 		settings.insert(u"media_preview_concurrent_requests"_q, 0);
@@ -1236,6 +1269,9 @@ namespace EnhancedSettings {
 		settings.insert(
 			u"media_load_debug_logs"_q,
 			MediaLoadDebugLogsEnabled());
+		settings.insert(
+			u"media_navigation_diagnostic_logs"_q,
+			MediaNavigationDiagnosticLogsEnabled());
 		settings.insert(
 			u"download_limit_toasts"_q,
 			DownloadLimitToastsEnabled());
@@ -1528,6 +1564,7 @@ namespace EnhancedSettings {
 		const auto backup = gEnhancedOptions;
 		const auto searchBefore = GetSearchOptions();
 		const auto mediaLogsBefore = MediaLoadDebugLogsEnabled();
+		const auto navigationLogsBefore = MediaNavigationDiagnosticLogsEnabled();
 		const auto recentChatsLimitBefore = RecentChatsLimit();
 		const auto requests = cNetRequestsCount();
 		const auto uploadSessions = cNetUploadSessionsCount();
@@ -1549,6 +1586,10 @@ namespace EnhancedSettings {
 		}
 		if (mediaLogsBefore != MediaLoadDebugLogsEnabled()) {
 			MediaLoadDebugLogsEvents().fire_copy(MediaLoadDebugLogsEnabled());
+		}
+		const auto navigationLogs = MediaNavigationDiagnosticLogsEnabled();
+		if (navigationLogsBefore != navigationLogs) {
+			NotifyMediaNavigationDiagnosticLogsChanged(navigationLogs);
 		}
 		MessageFolding::Reload();
 		RecentChatsButtonEvents().fire_copy(

@@ -7,6 +7,8 @@
     "lng_settings_experimental_import_applied": "Experimental settings imported.",
     "lng_settings_media_load_debug_logs": "Write media load diagnostics to log.txt",
     "lng_settings_media_load_debug_logs_about": "Disabled by default. Record Media load details and summaries for newly tracked image, video and other downloads. Turning this off immediately stops diagnostic scans and logging without changing downloads or playback.",
+    "lng_settings_media_navigation_diagnostic_logs": "Write media navigation diagnostics to log.txt",
+    "lng_settings_media_navigation_diagnostic_logs_about": "On by default. Records viewer actions, chat navigation and scroll changes when you open photos or videos to help diagnose unexpected jumps. Turning this off stops recording immediately.",
     "lng_thumbnail_failed": "Failed",
     "lng_transfer_limit_download": "Playback or download temporarily limited",
     "lng_transfer_limit_upload": "Upload temporarily limited",

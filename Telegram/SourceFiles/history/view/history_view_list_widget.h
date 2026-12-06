@@ -781,6 +781,8 @@ private:
 	void saveScrollState();
 	void restoreScrollState();
 	void applyScrollTopState();
+	[[nodiscard]] QString navigationViewport() const;
+	void requestScroll(int top, const char *source);
 
 	[[nodiscard]] bool jumpToBottomInsteadOfUnread() const;
 	void showAroundPosition(

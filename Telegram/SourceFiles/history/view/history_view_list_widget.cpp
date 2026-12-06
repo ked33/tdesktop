@@ -82,6 +82,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "lang/lang_tag.h"
 #include "layout/layout_selection.h"
+#include "logs_media_navigation.h"
 #include "main/main_session.h"
 #include "mainwidget.h"
 #include "mainwindow.h"
@@ -133,6 +134,10 @@ constexpr auto kScrollDateHideOnDayCrossingTimeout = crl::time(3000);
 constexpr auto kSendingLandingArmTimeout = crl::time(1000);
 constexpr auto kSendingLandingSettleTimeout = crl::time(600);
 constexpr auto kSendingLandingCheckDelay = crl::time(100);
+
+[[nodiscard]] QString NavigationId(FullMsgId id) {
+	return u"%1:%2"_q.arg(id.peer.value).arg(id.msg.bare);
+}
 
 [[nodiscard]] std::unique_ptr<TranslateTracker> MaybeTranslateTracker(
 		History *history) {
@@ -852,6 +857,11 @@ not_null<ListDelegate*> ListWidget::delegate() const {
 }
 
 void ListWidget::refreshViewer() {
+	MEDIA_NAVIGATION_LOG(("list.viewer %1 around=%2 limit=%3 initial=%4")
+		.arg(navigationViewport())
+		.arg(NavigationId(_aroundPosition.fullId))
+		.arg(_idsLimit)
+		.arg(bool(_overrideInitialScroll)));
 	_viewerLifetime.destroy();
 	_refreshingViewer = true;
 	const auto hold = _firstContentShown
@@ -958,6 +968,20 @@ void ListWidget::refreshRows(const Data::MessagesSlice &old) {
 	}
 
 	saveScrollState();
+	MEDIA_NAVIGATION_LOG((
+		"list.slice %1 saved=%2@%3"
+		" old=%4..%5 count=%6 new=%7..%8 count=%9 skipped=%10/%11")
+		.arg(navigationViewport())
+		.arg(NavigationId(_scrollTopState.item.fullId))
+		.arg(_scrollTopState.shift)
+		.arg(NavigationId(old.ids.empty() ? FullMsgId() : old.ids.front()))
+		.arg(NavigationId(old.ids.empty() ? FullMsgId() : old.ids.back()))
+		.arg(old.ids.size())
+		.arg(NavigationId(_slice.ids.empty() ? FullMsgId() : _slice.ids.front()))
+		.arg(NavigationId(_slice.ids.empty() ? FullMsgId() : _slice.ids.back()))
+		.arg(_slice.ids.size())
+		.arg(_slice.skippedBefore.value_or(-1))
+		.arg(_slice.skippedAfter.value_or(-1)));
 	const auto saved = Tgw::ListScroll::CaptureSaved(this);
 
 	const auto wasKnownTillEnd = _itemsKnownTillEnd;
@@ -1273,6 +1297,13 @@ void ListWidget::scrollTo(
 		AnimatedScroll type,
 		Fn<std::optional<int>()> placement,
 		crl::time duration) {
+	MEDIA_NAVIGATION_LOG((
+		"list.scroll.start %1 target=%2 item=%3 delta=%4 animation=%5")
+		.arg(navigationViewport())
+		.arg(scrollTop)
+		.arg(NavigationId(attachPosition.fullId))
+		.arg(delta)
+		.arg(int(type)));
 	_scrollToAnimation.stop();
 	_scrollToBottomAnimation = false;
 	if (_kept) {
@@ -1370,6 +1401,10 @@ void ListWidget::scrollToCurrentVoiceMessage(
 	if (!scrollTop) {
 		return;
 	}
+	MEDIA_NAVIGATION_LOG(("list.voice.follow %1 from=%2 to=%3")
+		.arg(navigationViewport())
+		.arg(NavigationId(fromId))
+		.arg(NavigationId(toId)));
 	scrollTo(
 		*scrollTop,
 		to->data()->position(),
@@ -1397,6 +1432,9 @@ void ListWidget::scrollToAnimationCallback(
 	const auto attachTo = session().data().message(attachToId);
 	const auto attachToView = viewForItem(attachTo);
 	if (!attachToView) {
+		MEDIA_NAVIGATION_LOG(("list.scroll.animationCancelled %1 item=%2")
+			.arg(navigationViewport())
+			.arg(NavigationId(attachToId)));
 		_scrollToAnimation.stop();
 	} else {
 		_scrollToFlight.frame(
@@ -1486,6 +1524,11 @@ void ListWidget::showAtPosition(
 		Fn<void(bool found)> done) {
 	clearKeptPosition();
 	const auto showAtUnread = (position == Data::UnreadMessagePosition);
+	MEDIA_NAVIGATION_LOG(("list.show %1 target=%2 unread=%3 newest=%4")
+		.arg(navigationViewport())
+		.arg(NavigationId(position.fullId))
+		.arg(showAtUnread)
+		.arg(position == Data::MaxMessagePosition));
 	if (position != Data::MaxMessagePosition) {
 		cancelSendingLanding();
 	}
@@ -1517,9 +1560,10 @@ void ListWidget::showAtPosition(
 				&& (params.animated != anim::type::instant)) {
 				if (const auto to = scrollTopForPosition(position)) {
 					const auto screen = _visibleBottom - _visibleTop;
-					_delegate->listScrollTo(targetAbove
+					requestScroll(targetAbove
 						? (*to + screen)
-						: (*to - screen));
+						: (*to - screen),
+						"position-transition");
 				}
 			}
 			return showAtPositionNow(position, params, done);
@@ -1677,7 +1721,14 @@ void ListWidget::restoreScrollState() {
 		applyScrollTopState();
 		overridden = base::take(_overrideInitialScroll)();
 	}
-	if (overridden || applyKeptPosition()) {
+	const auto previousTop = _visibleTop;
+	const auto kept = !overridden && applyKeptPosition();
+	if (overridden || kept) {
+		if (kept && previousTop != _visibleTop) {
+			MEDIA_NAVIGATION_LOG(("list.kept.apply %1 source=slice from=%2")
+				.arg(navigationViewport())
+				.arg(previousTop));
+		}
 		_scrollTopState = ScrollTopState();
 		_scrollInited = true;
 		return;
@@ -1704,6 +1755,13 @@ void ListWidget::applyScrollTopState() {
 	if (index >= 0) {
 		const auto view = _items[index];
 		auto newVisibleTop = itemTop(view) + _scrollTopState.shift;
+		MEDIA_NAVIGATION_LOG((
+			"list.slice.restore %1 saved=%2@%3 matched=%4 target=%5")
+			.arg(navigationViewport())
+			.arg(NavigationId(_scrollTopState.item.fullId))
+			.arg(_scrollTopState.shift)
+			.arg(NavigationId(view->data()->fullId()))
+			.arg(newVisibleTop));
 		if (_visibleTop != newVisibleTop) {
 			_delegate->listScrollTo(newVisibleTop);
 		}
@@ -1808,19 +1866,59 @@ int ListWidget::findNearestItem(Data::MessagePosition position) const {
 		: int(after - begin(_items));
 }
 
+QString ListWidget::navigationViewport() const {
+	return u"list=%1 context=%2 viewport=%3..%4 "
+		u"height=%5 anchor=%6@%7 input=%8 kept=%9 holding=%10 ownScroll=%11"_q
+		.arg(qulonglong(quintptr(this)))
+		.arg(int(_context))
+		.arg(_visibleTop)
+		.arg(_visibleBottom)
+		.arg(height())
+		.arg(NavigationId(_visibleTopItem
+			? _visibleTopItem->data()->fullId()
+			: FullMsgId()))
+		.arg(_visibleTopItem ? _visibleTopFromItem : 0)
+		.arg(Tgw::ListScroll::Inputs(this))
+		.arg(NavigationId(_kept ? _kept->itemId : FullMsgId()))
+		.arg(keepsPosition())
+		.arg(_ownScroll);
+}
+
+void ListWidget::requestScroll(int top, const char *source) {
+	MEDIA_NAVIGATION_LOG(("list.scroll.request %1 source=%2 target=%3")
+		.arg(navigationViewport())
+		.arg(QString::fromLatin1(source))
+		.arg(top));
+	_delegate->listScrollTo(top);
+}
+
 void ListWidget::visibleTopBottomUpdated(
 		int visibleTop,
 		int visibleBottom) {
 	if (!(visibleTop < visibleBottom)) {
 		return;
-	} else if (keepsPosition()
-		&& !_ownScroll
-		&& (keptScrollTop() != visibleTop)) {
-		_kept->holding = false;
+	} else if (keepsPosition() && !_ownScroll) {
+		const auto keptTop = keptScrollTop();
+		if (keptTop != visibleTop) {
+			MEDIA_NAVIGATION_LOG((
+				"list.kept.release %1 expected=%2 observed=%3")
+				.arg(navigationViewport())
+				.arg(keptTop.value_or(-1))
+				.arg(visibleTop));
+			_kept->holding = false;
+		}
 	}
 
 	const auto initializing = !(_visibleTop < _visibleBottom);
 	const auto scrolledUp = (visibleTop < _visibleTop);
+	const auto previousTop = _visibleTop;
+	const auto previousHeight = _visibleBottom - _visibleTop;
+	const auto traceViewport = (previousHeight != visibleBottom - visibleTop
+		|| std::abs(visibleTop - previousTop) >= std::max(previousHeight / 2, 1))
+		&& Logs::MediaNavigationEnabled();
+	const auto previousAnchor = (traceViewport && _visibleTopItem)
+		? _visibleTopItem->data()->fullId()
+		: FullMsgId();
 	_visibleTop = visibleTop;
 	_visibleBottom = visibleBottom;
 	markReadMetricsStale();
@@ -1834,6 +1932,14 @@ void ListWidget::visibleTopBottomUpdated(
 		checkUnreadBarCreation();
 	}
 	updateVisibleTopItem();
+	if (traceViewport) {
+		MEDIA_NAVIGATION_LOG((
+			"list.viewport %1 previousTop=%2 previousHeight=%3 previousAnchor=%4")
+			.arg(navigationViewport())
+			.arg(previousTop)
+			.arg(previousHeight)
+			.arg(NavigationId(previousAnchor)));
+	}
 	if (scrolledUp) {
 		_scrollDateAfterDayCrossing = false;
 		_scrollDateCheck.call();
@@ -1870,7 +1976,9 @@ bool ListWidget::atNewestEdge() const {
 }
 
 void ListWidget::updateVisibleTopItem() {
-	if (_itemsKnownTillEnd && atNewestEdge()) {
+	const auto previous = _visibleTopItem;
+	const auto newest = _itemsKnownTillEnd && atNewestEdge();
+	if (newest) {
 		if (_sendingLanding.active) {
 			_sendingLanding.reached = true;
 		}
@@ -1883,6 +1991,14 @@ void ListWidget::updateVisibleTopItem() {
 	} else {
 		_visibleTopItem = findItemByY(_visibleTop);
 		_visibleTopFromItem = _visibleTop - itemTop(_visibleTopItem);
+	}
+	if (previous && !_visibleTopItem) {
+		MEDIA_NAVIGATION_LOG((
+			"list.anchor.clear %1 previous=%2 newest=%3 empty=%4")
+			.arg(navigationViewport())
+			.arg(NavigationId(previous->data()->fullId()))
+			.arg(newest)
+			.arg(_items.empty()));
 	}
 }
 
@@ -3142,6 +3258,9 @@ void ListWidget::hideElementOverlay() {
 void ListWidget::elementOpenPhoto(
 		not_null<PhotoData*> photo,
 		FullMsgId context) {
+	MEDIA_NAVIGATION_LOG(("list.media.click %1 kind=photo item=%2")
+		.arg(navigationViewport())
+		.arg(NavigationId(context)));
 	_delegate->listOpenPhoto(photo, context);
 }
 
@@ -3149,6 +3268,14 @@ void ListWidget::elementOpenDocument(
 		not_null<DocumentData*> document,
 		FullMsgId context,
 		bool showInMediaView) {
+	if (showInMediaView || document->isImage() || document->isVideoFile()) {
+		MEDIA_NAVIGATION_LOG((
+			"list.media.click %1 kind=document item=%2 video=%3 viewer=%4")
+			.arg(navigationViewport())
+			.arg(NavigationId(context))
+			.arg(document->isVideoFile())
+			.arg(showInMediaView));
+	}
 	_delegate->listOpenDocument(document, context, showInMediaView);
 }
 
@@ -3163,6 +3290,10 @@ bool ListWidget::elementScrollToLocalY(
 	if (wanted == currentScrollTop) {
 		return true;
 	}
+	MEDIA_NAVIGATION_LOG(("list.element.scroll %1 item=%2 localY=%3")
+		.arg(navigationViewport())
+		.arg(NavigationId(view->data()->fullId()))
+		.arg(localTop));
 	_explicitNavigations.fire(view->data()->fullId());
 	computeScrollTo(wanted, view->data()->position(), anim::type::normal);
 	return true;
@@ -3343,12 +3474,33 @@ void ListWidget::resizeToWidth(int newWidth, int minHeight) {
 		_overlayHost->hide();
 	}
 	const auto snapshot = Tgw::ListScroll::Capture(this);
+	const auto previousHeight = height();
+	const auto previousWidth = width();
 	_minHeight = minHeight;
 	// Scroll clamps caused by our own resize do not release a kept position.
 	const auto ownScroll = std::exchange(_ownScroll, true);
 	RpWidget::resizeToWidth(newWidth);
+	if (height() != previousHeight || newWidth != previousWidth) {
+		MEDIA_NAVIGATION_LOG((
+			"list.geometry %1 oldSize=%2x%3 newWidth=%4 snapshotTop=%5 holder=%6")
+			.arg(navigationViewport())
+			.arg(previousWidth)
+			.arg(previousHeight)
+			.arg(newWidth)
+			.arg(snapshot.scrollTop)
+			.arg(NavigationId(snapshot.bubbles.empty()
+				? FullMsgId()
+				: snapshot.bubbles.front().item)));
+	}
+	const auto beforeKeep = _visibleTopItem;
+	const auto beforeKeepOffset = _visibleTopFromItem;
 	Tgw::ListScroll::Keep(this, snapshot);
 	_ownScroll = ownScroll;
+	if (beforeKeep != _visibleTopItem || beforeKeepOffset != _visibleTopFromItem) {
+		MEDIA_NAVIGATION_LOG(("list.anchor.compensated %1 oldOffset=%2")
+			.arg(navigationViewport())
+			.arg(beforeKeepOffset));
+	}
 	restoreScrollPosition();
 	if (_thanosController) {
 		_thanosController->pinScroll();
@@ -3505,6 +3657,9 @@ void ListWidget::landInsertedSending() {
 void ListWidget::scrollToBottomForSending() {
 	// Finish no later than the flight from the field, which follows the item.
 	if (const auto top = scrollTopForPosition(Data::MaxMessagePosition)) {
+		MEDIA_NAVIGATION_LOG(("list.sending.follow %1 target=%2")
+			.arg(navigationViewport())
+			.arg(*top));
 		computeScrollTo(
 			*top,
 			Data::MaxMessagePosition,
@@ -3694,7 +3849,13 @@ int ListWidget::resizeGetHeight(int newWidth) {
 }
 
 void ListWidget::restoreScrollPosition() {
+	const auto previousTop = _visibleTop;
 	if (applyKeptPosition()) {
+		if (previousTop != _visibleTop) {
+			MEDIA_NAVIGATION_LOG(("list.kept.apply %1 source=layout from=%2")
+				.arg(navigationViewport())
+				.arg(previousTop));
+		}
 		return;
 	}
 	auto newVisibleTop = _visibleTopItem
@@ -3702,7 +3863,29 @@ void ListWidget::restoreScrollPosition() {
 		: _inverted
 		? 0
 		: ScrollMax;
-	_delegate->listScrollTo(newVisibleTop);
+	const auto viewportHeight = _visibleBottom - _visibleTop;
+	const auto max = std::max(height() - viewportHeight, 0);
+	if (!_visibleTopItem
+		&& !_inverted
+		&& !_items.empty()
+		&& !_scrollTopState.item
+		&& viewportHeight > 0
+		&& max - _visibleTop >= viewportHeight
+		&& !keepsBottomForSending()) {
+		MEDIA_NAVIGATION_CAPTURE(("list.scroll.unanchoredBottom %1 target=%2")
+			.arg(navigationViewport())
+			.arg(max));
+	}
+	if (std::clamp(newVisibleTop, 0, max) != _visibleTop
+		|| (!_visibleTopItem && !_items.empty() && !atNewestEdge())) {
+		requestScroll(newVisibleTop, _visibleTopItem
+			? "layout-anchor"
+			: _inverted
+			? "layout-start"
+			: "layout-scroll-max");
+	} else {
+		_delegate->listScrollTo(newVisibleTop);
+	}
 }
 
 auto ListWidget::computeRenderSelection(
@@ -4688,11 +4871,11 @@ void ListWidget::keyPressEvent(QKeyEvent *e) {
 			const auto rect = accessibilityChildRect(newIndex);
 			if (!rect.isEmpty()) {
 				if (rect.top() < _visibleTop) {
-					_delegate->listScrollTo(rect.top());
+					requestScroll(rect.top(), "accessibility-key");
 				} else if (rect.bottom() > _visibleBottom) {
-					_delegate->listScrollTo(
-						rect.bottom()
-							- (_visibleBottom - _visibleTop));
+					requestScroll(
+						rect.bottom() - (_visibleBottom - _visibleTop),
+						"accessibility-key");
 				}
 			}
 
@@ -6768,7 +6951,7 @@ void ListWidget::setupThanosEffect() {
 				return scroll;
 			},
 			.scrollToY = [=](int y) {
-				_delegate->listScrollTo(y);
+				requestScroll(y, "removal-collapse");
 			},
 			.collapseGapsUpdated = [=] { collapseGapsUpdated(); },
 		},
@@ -6811,6 +6994,14 @@ void ListWidget::repaintItem(FullMsgId itemId) {
 void ListWidget::resizeItem(not_null<Element*> view) {
 	const auto index = ranges::find(_items, view) - begin(_items);
 	if (index < int(_items.size())) {
+		if (itemTop(view) < _visibleBottom) {
+			MEDIA_NAVIGATION_LOG((
+				"list.item.resize %1 item=%2 itemTop=%3 itemHeight=%4")
+				.arg(navigationViewport())
+				.arg(NavigationId(view->data()->fullId()))
+				.arg(itemTop(view))
+				.arg(view->height()));
+		}
 		refreshAttachmentsAtIndex(index);
 	}
 }
@@ -6896,6 +7087,13 @@ void ListWidget::viewHeightAdjusted(not_null<Element*> view) {
 		: _itemsHeight;
 	const auto now = view->y() + view->height();
 	const auto delta = now - was;
+	if (delta) {
+		MEDIA_NAVIGATION_LOG(("list.item.height %1 item=%2 itemTop=%3 delta=%4")
+			.arg(navigationViewport())
+			.arg(NavigationId(view->data()->fullId()))
+			.arg(itemTop(view))
+			.arg(delta));
+	}
 	for (; next != end(_items); ++next) {
 		(*next)->setY((*next)->y() + delta);
 	}
@@ -6944,6 +7142,9 @@ void ListWidget::showItemHighlight(not_null<HistoryItem*> item) {
 	} else if (!history && !viewForItem(item)) {
 		return;
 	}
+	MEDIA_NAVIGATION_LOG(("list.highlight %1 item=%2")
+		.arg(navigationViewport())
+		.arg(NavigationId(item->fullId())));
 	const auto position = item->position();
 	auto params = Window::SectionShow{
 		Window::SectionShow::Way::Forward
@@ -6972,6 +7173,14 @@ void ListWidget::viewReplaced(not_null<const Element*> was, Element *now) {
 		_overlayHost->viewGone(was);
 	}
 	_emojiInteractions->viewRemoved(was);
+	if (_visibleTopItem == was || (now && itemTop(was) < _visibleBottom)) {
+		MEDIA_NAVIGATION_LOG((
+			"list.view.replace %1 item=%2 replacement=%3 wasAnchor=%4")
+			.arg(navigationViewport())
+			.arg(NavigationId(was->data()->fullId()))
+			.arg(bool(now))
+			.arg(_visibleTopItem == was));
+	}
 	if (_visibleTopItem == was) _visibleTopItem = now;
 	if (_scrollDateLastItem == was) _scrollDateLastItem = now;
 	if (_overElement == was) _overElement = now;
@@ -7854,10 +8063,11 @@ void ListWidget::applyAccessibilityFocus(
 	const auto rect = accessibilityChildRect(index);
 	if (!rect.isEmpty()) {
 		if (rect.top() < _visibleTop) {
-			_delegate->listScrollTo(rect.top());
+			requestScroll(rect.top(), "accessibility-focus");
 		} else if (rect.bottom() > _visibleBottom) {
-			_delegate->listScrollTo(rect.bottom()
-				- (_visibleBottom - _visibleTop));
+			requestScroll(
+				rect.bottom() - (_visibleBottom - _visibleTop),
+				"accessibility-focus");
 		}
 	}
 	if (markingMessagesRead() && item) {

@@ -64,6 +64,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "inline_bots/inline_bot_layout_item.h"
 #include "lang/lang_cloud_manager.h"
 #include "lang/lang_keys.h"
+#include "logs_media_navigation.h"
 #include "main/main_app_config.h"
 #include "main/main_domain.h"
 #include "main/main_session.h"
@@ -1504,6 +1505,13 @@ void MainWidget::showHistory(
 		PeerId peerId,
 		const SectionShow &params,
 		MsgId showAtMsgId) {
+	MEDIA_NAVIGATION_LOG(("navigation show-history window=%1 peer=%2 target=%3 end=%4 way=%5 modern=%6")
+		.arg(qulonglong(quintptr(&_controller->window())))
+		.arg(peerId.value)
+		.arg(showAtMsgId.bare)
+		.arg(showAtMsgId == ShowAtTheEndMsgId)
+		.arg(int(params.way))
+		.arg(OptionUseNewChatView.value()));
 	if (peerId && _controller->window().locked()) {
 		if (params.activation != anim::activation::background) {
 			_controller->window().activate();
@@ -2498,6 +2506,9 @@ bool MainWidget::preventsCloseSection(
 }
 
 bool MainWidget::showBackFromStack(const SectionShow &params) {
+	MEDIA_NAVIGATION_LOG(("navigation stack-back window=%1 entries=%2")
+		.arg(qulonglong(quintptr(&_controller->window())))
+		.arg(_stack.size()));
 	if (preventsCloseSection([=] { showBackFromStack(params); }, params)) {
 		return false;
 	}

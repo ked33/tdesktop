@@ -465,6 +465,7 @@ private:
 	void preloadHistoryIfNeeded();
 
 	void handleScroll();
+	void logMediaNavigationAnchor(const char *event) const;
 	void updateHistoryItemsByTimer();
 
 	[[nodiscard]] Dialogs::EntryState computeDialogsEntryState() const;

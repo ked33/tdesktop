@@ -157,6 +157,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "iv/iv_rich_message_serializer.h"
 #include "iv/iv_rich_page.h"
 #include "lang/lang_keys.h"
+#include "logs_media_navigation.h"
 #include "main/session/send_as_peers.h"
 #include "main/main_app_config.h"
 #include "main/main_session.h"
@@ -2268,6 +2269,12 @@ void HistoryWidget::animatedScrollToY(
 		attachTo = _history->blocks.back()->messages.back()->data();
 		itemTop = _list->itemTop(attachTo);
 	}
+	MEDIA_NAVIGATION_LOG(("legacy.scroll-animation list=%1 from=%2 target=%3 anchor=%4:%5")
+		.arg(qulonglong(quintptr(_list.data())))
+		.arg(scrollTop)
+		.arg(scrollTo)
+		.arg(attachTo ? attachTo->fullId().peer.value : 0)
+		.arg(attachTo ? attachTo->id.bare : 0));
 	if (itemTop < 0 || (scrollTop == scrollTo)) {
 		synteticScrollToY(scrollTo);
 		return;
@@ -3705,6 +3712,15 @@ void HistoryWidget::showHistory(
 		PeerId peerId,
 		MsgId showAtMsgId,
 		const Window::SectionShow &params) {
+	MEDIA_NAVIGATION_LOG(("legacy.show window=%1 list=%2 old_peer=%3 peer=%4 "
+		"target=%5 video_timestamp=%6 way=%7")
+		.arg(qulonglong(quintptr(&controller()->window())))
+		.arg(qulonglong(quintptr(_list.data())))
+		.arg(_peer ? _peer->id.value : 0)
+		.arg(peerId.value)
+		.arg(showAtMsgId.bare)
+		.arg(params.videoTimestamp.has_value())
+		.arg(int(params.way)));
 	_pinnedClickedId = FullMsgId();
 	_minPinnedId = std::nullopt;
 	_showAtMsgParams = {};
@@ -5418,6 +5434,17 @@ void HistoryWidget::messagesReceived(
 			"(HistoryWidget::messagesReceived)"));
 	} break;
 	}
+	MEDIA_NAVIGATION_LOG(("legacy.load-complete list=%1 peer=%2 request=%3 "
+		"first=%4 delayed=%5 before=%6 after=%7 offset_id=%8 received=%9")
+		.arg(qulonglong(quintptr(_list.data())))
+		.arg(peer->id.value)
+		.arg(requestId)
+		.arg(_firstLoadRequest)
+		.arg(_delayedShowAtRequest)
+		.arg(_preloadRequest)
+		.arg(_preloadDownRequest)
+		.arg(_historyLoadOffsetId.bare)
+		.arg(histList->size()));
 
 	if (count > 0 && !toMigrated) {
 		_messagesProgress.count = count;
@@ -5876,9 +5903,25 @@ void HistoryWidget::delayedShowAt(
 			finish();
 		}).send();
 	});
+	MEDIA_NAVIGATION_LOG(("legacy.load-delayed list=%1 peer=%2 target=%3 offset_id=%4 request=%5")
+		.arg(qulonglong(quintptr(_list.data())))
+		.arg(from->peer->id.value)
+		.arg(showAtMsgId.bare)
+		.arg(offsetId.bare)
+		.arg(_delayedShowAtRequest));
 }
 
 void HistoryWidget::handleScroll() {
+	MEDIA_NAVIGATION_LOG(("legacy.scroll-observed list=%1 last_visible=%2 "
+		"top=%3 max=%4 viewport=%5 synthetic=%6 movement=%7 input=%8")
+		.arg(qulonglong(quintptr(_list.data())))
+		.arg(_lastScrollTop)
+		.arg(_scroll->scrollTop())
+		.arg(_scroll->scrollTopMax())
+		.arg(_scroll->height())
+		.arg(_synteticScrollEvent)
+		.arg(int(_scroll->movement()))
+		.arg(Tgw::ListScroll::Inputs(this)));
 	if (!_itemsRevealHeight) {
 		preloadHistoryIfNeeded();
 	}
@@ -5898,6 +5941,29 @@ void HistoryWidget::handleScroll() {
 		_lastScrolled = now;
 		_lastScrollTop = scrollTop;
 	}
+}
+
+void HistoryWidget::logMediaNavigationAnchor(const char *event) const {
+	if (!Logs::MediaNavigationEnabled() || !_history || !_list) {
+		return;
+	}
+	const auto history = _history->scrollTopItem
+		? _history
+		: _migrated;
+	const auto view = history ? history->scrollTopItem : nullptr;
+	const auto id = view ? view->data()->fullId() : FullMsgId();
+	MEDIA_NAVIGATION_LOG(("legacy.%1 window=%2 list=%3 peer=%4 "
+		"anchor=%5:%6 shift=%7 top=%8 max=%9 content=%10")
+		.arg(QString::fromLatin1(event))
+		.arg(qulonglong(quintptr(&controller()->window())))
+		.arg(qulonglong(quintptr(_list.data())))
+		.arg(_history->peer->id.value)
+		.arg(id.peer.value)
+		.arg(id.msg.bare)
+		.arg(view ? history->scrollTopOffset : 0)
+		.arg(_scroll->scrollTop())
+		.arg(_scroll->scrollTopMax())
+		.arg(_list->height()));
 }
 
 bool HistoryWidget::isItemCompletelyHidden(HistoryItem *item) const {
@@ -5924,6 +5990,7 @@ void HistoryWidget::visibleAreaUpdated() {
 		const auto scrollTop = _scroll->scrollTop();
 		const auto scrollBottom = scrollTop + _scroll->height();
 		_list->visibleAreaUpdated(scrollTop, scrollBottom);
+		logMediaNavigationAnchor("visible");
 		controller()->floatPlayerAreaUpdated();
 		session().data().itemVisibilitiesUpdated();
 		updateMessagesProgress();
@@ -9634,6 +9701,19 @@ void HistoryWidget::updateHistoryGeometry(
 			newScrollTop, int(change.type), source);
 	}
 	const auto toY = std::clamp(newScrollTop, 0, _scroll->scrollTopMax());
+	MEDIA_NAVIGATION_LOG(("legacy.layout-target list=%1 before=%2 "
+		"requested=%3 target=%4 max=%5 initial=%6 was_at_bottom=%7 "
+		"loaded_down=%8 leave_end=%9 change=%10")
+		.arg(qulonglong(quintptr(_list.data())))
+		.arg(wasScrollTop)
+		.arg(newScrollTop)
+		.arg(toY)
+		.arg(_scroll->scrollTopMax())
+		.arg(initial)
+		.arg(wasAtBottom)
+		.arg(loadedDown)
+		.arg(leaveEnd)
+		.arg(int(change.type)));
 	if (_list->isHidden()) {
 		if (const auto hold = _listRevealHold.get()) {
 			hold->timer.cancel();
@@ -9870,6 +9950,7 @@ bool HistoryWidget::updateListSize(
 	Expects(_list != nullptr);
 
 	Test::VideoScrollHistory("list-size-before", _list, 0, 0, source);
+	logMediaNavigationAnchor("layout-before");
 	const auto direct = restore
 		? Tgw::ScrollSnapshot()
 		: Tgw::ListScroll::CaptureDirect(this);
@@ -9886,7 +9967,9 @@ bool HistoryWidget::updateListSize(
 	}
 	_updateHistoryGeometryRequired = true;
 	Test::VideoScrollHistory("list-size-after", _list, 0, 0, source);
-	return Tgw::ListScroll::Keep(this, restore ? *restore : direct);
+	const auto kept = Tgw::ListScroll::Keep(this, restore ? *restore : direct);
+	logMediaNavigationAnchor("layout-after");
+	return kept;
 }
 
 bool HistoryWidget::hasPendingResizedItems() const {
@@ -12911,12 +12994,25 @@ bool HistoryWidget::touchScroll(const QPoint &delta) {
 		return false;
 	}
 	Test::VideoScrollHistory("touch-scroll", _list, scNew);
+	MEDIA_NAVIGATION_LOG(("legacy.touch-scroll list=%1 from=%2 target=%3")
+		.arg(qulonglong(quintptr(_list.data())))
+		.arg(scTop)
+		.arg(scNew));
 	_scroll->scrollToY(scNew);
 	return true;
 }
 
 void HistoryWidget::synteticScrollToY(int y, std::source_location source) {
 	Test::VideoScrollHistory("scroll-request", _list, y, 0, source);
+	if (_scroll->scrollTop() != y) {
+		MEDIA_NAVIGATION_LOG(("legacy.scroll-request list=%1 from=%2 "
+			"requested=%3 max=%4 caller=%5")
+			.arg(qulonglong(quintptr(_list.data())))
+			.arg(_scroll->scrollTop())
+			.arg(y)
+			.arg(_scroll->scrollTopMax())
+			.arg(QString::fromUtf8(source.function_name()).left(160)));
+	}
 	_synteticScrollEvent = true;
 	if (_scroll->scrollTop() == y) {
 		visibleAreaUpdated();
@@ -12925,6 +13021,14 @@ void HistoryWidget::synteticScrollToY(int y, std::source_location source) {
 	}
 	_synteticScrollEvent = false;
 	Test::VideoScrollHistory("scroll-applied", _list, y, 0, source);
+	if (_scroll->scrollTop() != y) {
+		MEDIA_NAVIGATION_LOG(("legacy.scroll-result list=%1 requested=%2 "
+			"actual=%3 max=%4")
+			.arg(qulonglong(quintptr(_list.data())))
+			.arg(y)
+			.arg(_scroll->scrollTop())
+			.arg(_scroll->scrollTopMax()));
+	}
 }
 
 HistoryWidget::~HistoryWidget() {

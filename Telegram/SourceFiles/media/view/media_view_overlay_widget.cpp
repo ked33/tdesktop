@@ -65,6 +65,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/info_memento.h"
 #include "lang/lang_keys.h"
 #include "layout/layout_document_generic_preview.h"
+#include "logs_media_navigation.h"
 #include "main/main_account.h"
 #include "main/main_domain.h" // Domain::activeSessionValue.
 #include "main/main_session.h"
@@ -2628,7 +2629,7 @@ void OverlayWidget::fillContextMenuActions(
 	if (_message && _message->isRegular()) {
 		addAction(
 			tr::lng_context_to_msg(tr::now),
-			[=] { toMessage(); },
+			[=] { toMessage("go-to-message-menu"); },
 			&st::mediaMenuIconShowInChat);
 	}
 	if (currentPollAnswer()) {
@@ -3821,7 +3822,25 @@ void OverlayWidget::subscribeToScreenGeometry() {
 	}, _screenGeometryLifetime);
 }
 
-void OverlayWidget::toMessage() {
+void OverlayWidget::logMediaNavigation(
+		const char *event,
+		bool capture) const {
+	if (!_message || !Logs::MediaNavigationEnabled()) {
+		return;
+	}
+	const auto id = _message->fullId();
+	Logs::WriteMediaNavigation(
+		QString("viewer %1 window=%2 peer=%3 msg=%4 generation=%5")
+			.arg(QString::fromLatin1(event))
+			.arg(qulonglong(quintptr(_openedFrom.get())))
+			.arg(id.peer.value)
+			.arg(id.msg.bare)
+			.arg(_displayGeneration),
+		capture);
+}
+
+void OverlayWidget::toMessage(const char *source) {
+	logMediaNavigation(source, true);
 	if (!_message) {
 		return;
 	}
@@ -4593,6 +4612,7 @@ void OverlayWidget::validateSharedMedia() {
 }
 
 void OverlayWidget::handleSharedMediaUpdate(SharedMediaWithLastSlice &&update) {
+	logMediaNavigation("shared-media-update");
 	if ((!_photo && !_document) || !_sharedMedia) {
 		_sharedMediaData = std::nullopt;
 		_sharedMediaDataKey = std::nullopt;
@@ -5133,9 +5153,20 @@ not_null<QWidget*> OverlayWidget::widget() const {
 }
 
 void OverlayWidget::hide() {
+	logMediaNavigation("hide-begin", true);
+	const auto messageId = (_message && Logs::MediaNavigationEnabled())
+		? _message->fullId()
+		: FullMsgId();
+	const auto owner = messageId ? qulonglong(quintptr(_openedFrom.get())) : 0;
 	clearBeforeHide();
 	applyHideWindowWorkaround();
 	_window->hide();
+	if (messageId) {
+		MEDIA_NAVIGATION_LOG(("viewer hidden window=%1 peer=%2 msg=%3")
+			.arg(owner)
+			.arg(messageId.peer.value)
+			.arg(messageId.msg.bare));
+	}
 	Test::VideoScrollViewer(Test::VideoScrollViewerEvent::Hidden, _window);
 	if (Platform::IsWayland()) {
 		if (const auto handle = _window->windowHandle()) {
@@ -5160,6 +5191,7 @@ bool OverlayWidget::takeFocusFrom(not_null<QWidget*> window) const {
 }
 
 void OverlayWidget::activate() {
+	logMediaNavigation("activate");
 	_window->raise();
 	_window->activateWindow();
 	setFocus();
@@ -5173,6 +5205,19 @@ void OverlayWidget::show(OpenRequest request) {
 	const auto photo = story ? story->photo() : request.photo();
 	const auto call = story ? story->call() : request.call();
 	const auto contextItem = request.item();
+	if (contextItem && Logs::MediaNavigationEnabled()) {
+		const auto controller = request.controller();
+		const auto id = contextItem->fullId();
+		Logs::WriteMediaNavigation(
+			QString("viewer opening window=%1 peer=%2 msg=%3 photo=%4 video=%5 hidden=%6")
+				.arg(controller ? qulonglong(quintptr(&controller->window())) : 0)
+				.arg(id.peer.value)
+				.arg(id.msg.bare)
+				.arg(photo != nullptr)
+				.arg(document && (document->isVideoFile() || document->isVideoMessage()))
+				.arg(isHidden()),
+			true);
+	}
 	Test::VideoScrollViewer(
 		Test::VideoScrollViewerEvent::Open,
 		_window,
@@ -5318,6 +5363,7 @@ void OverlayWidget::show(OpenRequest request) {
 	if (const auto controller = request.controller()) {
 		_openedFrom = base::make_weak(&controller->window());
 	}
+	logMediaNavigation("open-returned");
 }
 
 void OverlayWidget::displayPhoto(
@@ -5948,6 +5994,7 @@ void OverlayWidget::initStreamingThumbnail() {
 }
 
 void OverlayWidget::streamingReady(Streaming::Information &&info) {
+	logMediaNavigation("stream-ready", true);
 	Test::VideoScrollViewer(Test::VideoScrollViewerEvent::Ready, _window);
 	markStreamedReady();
 	if (_frameStepPending) {
@@ -9990,7 +10037,7 @@ void OverlayWidget::handleMouseRelease(
 			}
 		}
 	} else if (_over == Over::Date && _down == Over::Date) {
-		toMessage();
+		toMessage("go-to-message-date");
 	} else if (_over == Over::Header && _down == Over::Header) {
 		showMediaOverview();
 	} else if (_over == Over::Save && _down == Over::Save) {

@@ -97,6 +97,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "iv/iv_rich_page.h"
 #include "lang/lang_instance.h"
 #include "lang/lang_keys.h"
+#include "logs_media_navigation.h"
 #include "main/main_session.h"
 #include "main/main_session_settings.h"
 #include "media/player/media_player_instance.h"
@@ -625,6 +626,15 @@ ChatWidget::ChatWidget(
 	) | rpl::on_next([=] {
 		onScroll();
 	}, lifetime());
+	_scroll->innerResizes(
+	) | rpl::on_next([=] {
+		MEDIA_NAVIGATION_LOG(("chat.content-resized list=%1 top=%2 max=%3 viewport=%4 content=%5")
+			.arg(qulonglong(quintptr(_inner.data())))
+			.arg(_scroll->scrollTop())
+			.arg(_scroll->scrollTopMax())
+			.arg(_scroll->height())
+			.arg(_inner ? _inner->height() : 0));
+	}, _scroll->lifetime());
 	setupSendingLanding();
 	if (session().supportMode() && mode() == Mode::History && !_topic) {
 		_supportAutocomplete = std::make_unique<Support::Autocomplete>(
@@ -1702,7 +1712,7 @@ void ChatWidget::setupComposeControls() {
 		const auto wasMax = (_scroll->scrollTop() >= _scroll->scrollTopMax());
 		updateControlsGeometry();
 		if (wasMax) {
-			listScrollTo(_scroll->scrollTopMax());
+			scrollMessagesTo(_scroll->scrollTopMax(), true, "compose-height");
 		}
 	}, lifetime());
 
@@ -3341,7 +3351,7 @@ void ChatWidget::updateControlsVisibility() {
 		if (wasAtMax
 			&& _scroll
 			&& (_scroll->scrollTop() < _scroll->scrollTopMax())) {
-			listScrollTo(_scroll->scrollTopMax());
+			scrollMessagesTo(_scroll->scrollTopMax(), true, "controls-visibility");
 		}
 	});
 	_bottom->updateControlsVisibility();
@@ -4090,6 +4100,19 @@ void ChatWidget::showAtPosition(
 		Data::MessagePosition position,
 		FullMsgId originItemId,
 		const Window::SectionShow &params) {
+	MEDIA_NAVIGATION_LOG(("chat.show window=%1 list=%2 peer=%3 topic=%4 "
+		"target=%5:%6 origin=%7:%8 video_timestamp=%9 way=%10 from_news=%11")
+		.arg(qulonglong(quintptr(&controller()->window())))
+		.arg(qulonglong(quintptr(_inner.data())))
+		.arg(_peer->id.value)
+		.arg(_repliesRootId.bare)
+		.arg(position.fullId.peer.value)
+		.arg(position.fullId.msg.bare)
+		.arg(originItemId.peer.value)
+		.arg(originItemId.msg.bare)
+		.arg(params.videoTimestamp.has_value())
+		.arg(int(params.way))
+		.arg(params.fromNews));
 	if (!params.fromNews) {
 		cancelNewsReconcile();
 	}
@@ -4617,6 +4640,19 @@ void ChatWidget::cancelNewsReconcile() {
 }
 
 void ChatWidget::restoreState(not_null<ChatMemento*> memento) {
+	MEDIA_NAVIGATION_LOG(("chat.restore window=%1 list=%2 peer=%3 topic=%4 "
+		"around=%5:%6 anchor=%7:%8 shift=%9 highlight=%10 from_news=%11")
+		.arg(qulonglong(quintptr(&controller()->window())))
+		.arg(qulonglong(quintptr(_inner.data())))
+		.arg(_peer->id.value)
+		.arg(_repliesRootId.bare)
+		.arg(memento->list()->aroundPosition().fullId.peer.value)
+		.arg(memento->list()->aroundPosition().fullId.msg.bare)
+		.arg(memento->list()->scrollTopState().item.fullId.peer.value)
+		.arg(memento->list()->scrollTopState().item.fullId.msg.bare)
+		.arg(memento->list()->scrollTopState().shift)
+		.arg(memento->highlightId().bare)
+		.arg(memento->fromNews()));
 	if (mode() == Mode::History) {
 		_inner->overrideInitialScroll(nullptr);
 	}
@@ -4642,7 +4678,7 @@ void ChatWidget::restoreState(not_null<ChatMemento*> memento) {
 				return false;
 			}
 			const auto top = std::max(view->y() - st::topBarHeight, 0);
-			listScrollTo(top);
+			scrollMessagesTo(top, true, "initial-discussion-divider");
 			return true;
 		});
 	}
@@ -4651,7 +4687,7 @@ void ChatWidget::restoreState(not_null<ChatMemento*> memento) {
 		&& (memento->list()->aroundPosition() == Data::MaxMessagePosition)
 		&& !memento->list()->scrollTopState().item) {
 		_inner->overrideInitialScroll([=] {
-			listScrollTo(_scroll->scrollTopMax());
+			scrollMessagesTo(_scroll->scrollTopMax(), true, "initial-bottom");
 			return true;
 		});
 	}
@@ -4795,6 +4831,17 @@ void ChatWidget::updateControlsGeometry() {
 	_composeControlsTop = composeTop;
 	_scroll->move(tabsLeftSkip, top);
 	if (_scroll->size() != scrollSize) {
+		MEDIA_NAVIGATION_LOG(("chat.viewport-resize list=%1 top=%2 max=%3 "
+			"height=%4->%5 width=%6->%7 was_at_bottom=%8 keeps_position=%9")
+			.arg(qulonglong(quintptr(_inner.data())))
+			.arg(_scroll->scrollTop())
+			.arg(_scroll->scrollTopMax())
+			.arg(_scroll->height())
+			.arg(scrollHeight)
+			.arg(_scroll->width())
+			.arg(innerWidth)
+			.arg(wasAtBottom)
+			.arg(_inner->keepsPosition()));
 		_skipScrollEvent = true;
 		_scroll->resize(scrollSize);
 		_inner->resizeToWidth(scrollSize.width(), _scroll->height());
@@ -4803,9 +4850,18 @@ void ChatWidget::updateControlsGeometry() {
 	if (!_scroll->isHidden()) {
 		if (!_inner->keepsPosition()) {
 			if (wasAtBottom) {
-				_scroll->scrollToY(_scroll->scrollTopMax());
+				applyScrollTo(_scroll->scrollTopMax(), "geometry-bottom");
 			} else if (newScrollDelta && _scroll->scrollTop()) {
 				const auto requested = _scroll->scrollTop() + *newScrollDelta;
+				if (*newScrollDelta) {
+					MEDIA_NAVIGATION_LOG(("chat.geometry-offset list=%1 "
+						"top=%2 max=%3 offset=%4 requested=%5")
+						.arg(qulonglong(quintptr(_inner.data())))
+						.arg(_scroll->scrollTop())
+						.arg(_scroll->scrollTopMax())
+						.arg(*newScrollDelta)
+						.arg(requested));
+				}
 				const auto target = _scroll->computeScrollToY(requested);
 				const auto now = _scroll->scrollTop();
 				// Past an edge ElasticScroll may not apply the computed target.
@@ -4813,7 +4869,7 @@ void ChatWidget::updateControlsGeometry() {
 					// Scrolling can re-enter layout and re-pin the collapse.
 					_inner->shiftScrollBaseline(target - now);
 				}
-				_scroll->scrollToY(requested);
+				applyScrollTo(requested, "geometry-top-delta");
 			}
 		}
 		updateInnerVisibleArea();
@@ -4898,6 +4954,20 @@ bool ChatWidget::isChoosingTheme() const {
 }
 
 void ChatWidget::onScroll() {
+	MEDIA_NAVIGATION_LOG(("chat.scroll-observed window=%1 list=%2 peer=%3 "
+		"last_visible=%4 top=%5 max=%6 viewport=%7 synthetic=%8 skipped=%9 "
+		"movement=%10 input=%11")
+		.arg(qulonglong(quintptr(&controller()->window())))
+		.arg(qulonglong(quintptr(_inner.data())))
+		.arg(_peer->id.value)
+		.arg(_lastScrollTop)
+		.arg(_scroll->scrollTop())
+		.arg(_scroll->scrollTopMax())
+		.arg(_scroll->height())
+		.arg(_synteticScrollEvent)
+		.arg(_skipScrollEvent)
+		.arg(int(_scroll->movement()))
+		.arg(_inner ? Tgw::ListScroll::Inputs(_inner.data()) : 0));
 	if (_skipScrollEvent) {
 		return;
 	}
@@ -5053,16 +5123,53 @@ Context ChatWidget::listContext() {
 }
 
 bool ChatWidget::listScrollTo(int top, bool syntetic) {
+	return scrollMessagesTo(top, syntetic, "message-list");
+}
+
+bool ChatWidget::scrollMessagesTo(int top, bool syntetic, const char *reason) {
+	const auto requested = top;
 	top = std::clamp(top, 0, _scroll->scrollTopMax());
+	if (top != requested) {
+		MEDIA_NAVIGATION_LOG(("chat.scroll-clamped list=%1 reason=%2 "
+			"requested=%3 target=%4 max=%5")
+			.arg(qulonglong(quintptr(_inner.data())))
+			.arg(QString::fromLatin1(reason))
+			.arg(requested)
+			.arg(top)
+			.arg(_scroll->scrollTopMax()));
+	}
 	const auto scrolled = (_scroll->scrollTop() != top);
 	_synteticScrollEvent = syntetic;
 	if (scrolled) {
-		_scroll->scrollToY(top);
+		applyScrollTo(top, reason);
 	} else if (syntetic) {
 		updateInnerVisibleArea();
 	}
 	_synteticScrollEvent = false;
 	return scrolled;
+}
+
+void ChatWidget::applyScrollTo(int top, const char *reason) {
+	if (_scroll->scrollTop() != top) {
+		MEDIA_NAVIGATION_LOG(("chat.scroll-request list=%1 reason=%2 "
+			"from=%3 requested=%4 max=%5 synthetic=%6")
+			.arg(qulonglong(quintptr(_inner.data())))
+			.arg(QString::fromLatin1(reason))
+			.arg(_scroll->scrollTop())
+			.arg(top)
+			.arg(_scroll->scrollTopMax())
+			.arg(_synteticScrollEvent));
+	}
+	_scroll->scrollToY(top);
+	if (_scroll->scrollTop() != top) {
+		MEDIA_NAVIGATION_LOG(("chat.scroll-result list=%1 reason=%2 "
+			"requested=%3 actual=%4 max=%5")
+			.arg(qulonglong(quintptr(_inner.data())))
+			.arg(QString::fromLatin1(reason))
+			.arg(top)
+			.arg(_scroll->scrollTop())
+			.arg(_scroll->scrollTopMax()));
+	}
 }
 
 void ChatWidget::listCancelRequest() {

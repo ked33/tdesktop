@@ -7,12 +7,17 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "logs.h"
 
+#include "logs_media_navigation.h"
+#include "base/call_delayed.h"
 #include "core/crash_reports.h"
+#include "core/enhanced_settings.h"
 #include "core/launcher.h"
 #include "core/update_channel.h"
 #include "core/version.h"
 #include "mtproto/facade.h"
 #include "platform/platform_specific.h"
+
+#include <deque>
 
 namespace {
 
@@ -327,6 +332,63 @@ namespace {
 
 bool DebugModeEnabled = false;
 
+constexpr auto kMediaNavigationWindow = crl::time(15'000);
+constexpr auto kMediaNavigationBatchDelay = 250;
+constexpr auto kMediaNavigationEntries = 128;
+
+struct MediaNavigationEntry {
+	crl::time time = 0;
+	uint64 sequence = 0;
+	QString event;
+};
+
+struct MediaNavigationTrace {
+	std::deque<MediaNavigationEntry> entries;
+	crl::time captureUntil = 0;
+	uint64 sequence = 0;
+	bool flushScheduled = false;
+};
+
+MediaNavigationTrace &MediaNavigation() {
+	static auto trace = MediaNavigationTrace();
+	return trace;
+}
+
+[[nodiscard]] QString MainLogEntry(const QString &v) {
+	time_t t = time(NULL);
+	struct tm tm;
+	mylocaltime(&tm, &t);
+
+	return QString("[%1.%2.%3 %4:%5:%6] %7\n"
+	).arg(tm.tm_year + 1900
+	).arg(tm.tm_mon + 1, 2, 10, QChar('0')
+	).arg(tm.tm_mday, 2, 10, QChar('0')
+	).arg(tm.tm_hour, 2, 10, QChar('0')
+	).arg(tm.tm_min, 2, 10, QChar('0')
+	).arg(tm.tm_sec, 2, 10, QChar('0')
+	).arg(v);
+}
+
+void FlushMediaNavigation() {
+	auto &trace = MediaNavigation();
+	trace.flushScheduled = false;
+	if (trace.entries.empty()) {
+		return;
+	}
+	auto batch = QString();
+	for (const auto &entry : trace.entries) {
+		if (!batch.isEmpty()) {
+			batch += '\n';
+		}
+		batch += QString("Media Navigation: seq=%1 ms=%2 %3")
+			.arg(entry.sequence)
+			.arg(entry.time)
+			.arg(entry.event);
+	}
+	trace.entries.clear();
+	_logsWrite(LogDataMain, MainLogEntry(batch));
+}
+
 [[maybe_unused]] void MoveOldDataFiles(const QString &wasDir) {
 	if (wasDir.isEmpty()) {
 		return;
@@ -388,6 +450,49 @@ bool DebugEnabled() {
 
 bool WritingEntry() {
 	return WritingEntryFlag;
+}
+
+bool MediaNavigationEnabled() {
+	return started()
+		&& EnhancedSettings::MediaNavigationDiagnosticLogsEnabled();
+}
+
+void WriteMediaNavigation(const QString &event, bool capture) {
+	auto &trace = MediaNavigation();
+	const auto now = crl::now();
+	if (trace.flushScheduled && now > trace.captureUntil) {
+		FlushMediaNavigation();
+	}
+	while (!trace.entries.empty()
+		&& trace.entries.front().time < now - kMediaNavigationWindow) {
+		trace.entries.pop_front();
+	}
+	if (trace.entries.size() == kMediaNavigationEntries) {
+		if (trace.flushScheduled) {
+			FlushMediaNavigation();
+		} else {
+			trace.entries.pop_front();
+		}
+	}
+	trace.entries.push_back({ now, ++trace.sequence, event });
+	if (capture) {
+		trace.captureUntil = now + kMediaNavigationWindow;
+		FlushMediaNavigation();
+	} else if (!trace.flushScheduled && now < trace.captureUntil) {
+		trace.flushScheduled = true;
+		base::call_delayed(kMediaNavigationBatchDelay, [] {
+			if (MediaNavigation().flushScheduled) {
+				FlushMediaNavigation();
+			}
+		});
+	}
+}
+
+void ResetMediaNavigation() {
+	auto &trace = MediaNavigation();
+	trace.entries.clear();
+	trace.captureUntil = 0;
+	trace.flushScheduled = false;
 }
 
 void start() {
@@ -474,6 +579,10 @@ void start() {
 }
 
 void finish() {
+	if (MediaNavigation().flushScheduled) {
+		FlushMediaNavigation();
+	}
+	ResetMediaNavigation();
 	delete LogsData;
 	LogsData = 0;
 
@@ -524,6 +633,10 @@ bool instanceChecked() {
 }
 
 void closeMain() {
+	if (MediaNavigation().flushScheduled) {
+		FlushMediaNavigation();
+	}
+	ResetMediaNavigation();
 	LOG(("Explicitly closing main log and finishing crash handlers."));
 	if (LogsData) {
 		LogsData->closeMain();
@@ -531,19 +644,7 @@ void closeMain() {
 }
 
 void writeMain(const QString &v) {
-	time_t t = time(NULL);
-	struct tm tm;
-	mylocaltime(&tm, &t);
-
-	const auto msg = QString("[%1.%2.%3 %4:%5:%6] %7\n"
-	).arg(tm.tm_year + 1900
-	).arg(tm.tm_mon + 1, 2, 10, QChar('0')
-	).arg(tm.tm_mday, 2, 10, QChar('0')
-	).arg(tm.tm_hour, 2, 10, QChar('0')
-	).arg(tm.tm_min, 2, 10, QChar('0')
-	).arg(tm.tm_sec, 2, 10, QChar('0')
-	).arg(v);
-	_logsWrite(LogDataMain, msg);
+	_logsWrite(LogDataMain, MainLogEntry(v));
 
 	writeDebug(v);
 }

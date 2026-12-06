@@ -332,6 +332,8 @@ private:
 		int limitAfter);
 
 	void onScroll();
+	bool scrollMessagesTo(int top, bool syntetic, const char *reason);
+	void applyScrollTo(int top, const char *reason);
 	void scrollToCurrentVoiceMessage(FullMsgId fromId, FullMsgId toId);
 	void closeCurrent();
 	void topicDestroyed();

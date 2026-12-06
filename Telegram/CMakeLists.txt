@@ -2965,6 +2965,7 @@ PRIVATE
     facades.h
     logs.cpp
     logs.h
+    logs_media_navigation.h
     main.cpp
     mainwidget.cpp
     mainwidget.h

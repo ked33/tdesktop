@@ -71,6 +71,9 @@ namespace EnhancedSettings {
 	[[nodiscard]] rpl::producer<> BlockedUserSpoilerModeChanges();
 	void NotifyBlockedUserSpoilerModeChanged();
 	void SetMediaLoadDebugLogsEnabled(bool enabled);
+	[[nodiscard]] bool MediaNavigationDiagnosticLogsEnabled();
+	[[nodiscard]] rpl::producer<bool> MediaNavigationDiagnosticLogsChanges();
+	void SetMediaNavigationDiagnosticLogsEnabled(bool enabled);
 
 	struct SearchOptions {
 		bool mainAndArchive = true;
