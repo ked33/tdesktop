@@ -858,6 +858,8 @@ private:
 
 	void checkMoveToOtherViewer();
 	void updateVisibleTopItem();
+	[[nodiscard]] ScrollTopState captureLayoutAnchor() const;
+	void restoreLayoutAnchor(const ScrollTopState &anchor);
 	void updateItemsGeometry();
 	[[nodiscard]] int collapseGapsTotal() const;
 	[[nodiscard]] AboutView *aboutView() const;

@@ -3470,6 +3470,7 @@ void ListWidget::updateSize() {
 }
 
 void ListWidget::resizeToWidth(int newWidth, int minHeight) {
+	const auto anchor = captureLayoutAnchor();
 	if (width() != newWidth && _overlayHost) {
 		_overlayHost->hide();
 	}
@@ -3494,6 +3495,7 @@ void ListWidget::resizeToWidth(int newWidth, int minHeight) {
 	}
 	const auto beforeKeep = _visibleTopItem;
 	const auto beforeKeepOffset = _visibleTopFromItem;
+	restoreLayoutAnchor(anchor);
 	Tgw::ListScroll::Keep(this, snapshot);
 	_ownScroll = ownScroll;
 	if (beforeKeep != _visibleTopItem || beforeKeepOffset != _visibleTopFromItem) {
@@ -3846,6 +3848,26 @@ int ListWidget::resizeGetHeight(int newWidth) {
 		+ _itemsHeight
 		+ collapseGapTotal
 		+ countBottomPadding();
+}
+
+ListWidget::ScrollTopState ListWidget::captureLayoutAnchor() const {
+	return (!_resizePending && _visibleTopItem)
+		? ScrollTopState{
+			_visibleTopItem->data()->position(),
+			_visibleTopFromItem,
+		}
+		: ScrollTopState();
+}
+
+void ListWidget::restoreLayoutAnchor(const ScrollTopState &anchor) {
+	if (!anchor.item) {
+		return;
+	}
+	const auto view = viewForItem(anchor.item.fullId);
+	if (view && !view->isHidden()) {
+		_visibleTopItem = view;
+		_visibleTopFromItem = anchor.shift;
+	}
 }
 
 void ListWidget::restoreScrollPosition() {
@@ -7087,6 +7109,7 @@ void ListWidget::viewHeightAdjusted(not_null<Element*> view) {
 		: _itemsHeight;
 	const auto now = view->y() + view->height();
 	const auto delta = now - was;
+	const auto anchor = captureLayoutAnchor();
 	if (delta) {
 		MEDIA_NAVIGATION_LOG(("list.item.height %1 item=%2 itemTop=%3 delta=%4")
 			.arg(navigationViewport())
@@ -7099,12 +7122,15 @@ void ListWidget::viewHeightAdjusted(not_null<Element*> view) {
 	}
 	_itemsHeight += delta;
 	setItemsTop(countItemsTop());
+	const auto ownScroll = std::exchange(_ownScroll, true);
 	resize(
 		width(),
 		_itemsTop
 			+ _itemsHeight
 			+ collapseGapsTotal()
 			+ countBottomPadding());
+	_ownScroll = ownScroll;
+	restoreLayoutAnchor(anchor);
 	restoreScrollPosition();
 	updateVisibleTopItem();
 	update();
