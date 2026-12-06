@@ -181,10 +181,15 @@ void Histories::unloadAll() {
 	}
 }
 
-int Histories::releaseIdleSlices() {
+int Histories::releaseIdleSlices(
+		const base::flat_set<const History*> &openHistories,
+		bool keepOpenHistories) {
 	auto removed = 0;
 	for (const auto &[peerId, history] : _map) {
-		removed += history->releaseIdleSlice();
+		const auto open = openHistories.contains(history.get());
+		if (!open || !keepOpenHistories) {
+			removed += history->releaseIdleSlice(open);
+		}
 	}
 	return removed;
 }

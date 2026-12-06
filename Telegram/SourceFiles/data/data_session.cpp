@@ -2864,11 +2864,13 @@ void Session::unloadHeavyViewParts(
 	}
 }
 
-int Session::releaseIdleMemory() {
+int Session::releaseIdleMemory(
+		const base::flat_set<const History*> &openHistories,
+		bool keepOpenHistories) {
 	for (const auto &view : base::take(_heavyViewParts)) {
 		view->unloadHeavyPart();
 	}
-	return _histories->releaseIdleSlices();
+	return _histories->releaseIdleSlices(openHistories, keepOpenHistories);
 }
 
 int Session::releaseIdleStreamingMemory() {

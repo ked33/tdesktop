@@ -512,7 +512,9 @@ public:
 		not_null<HistoryView::ElementDelegate*> delegate,
 		int from,
 		int till);
-	[[nodiscard]] int releaseIdleMemory();
+	[[nodiscard]] int releaseIdleMemory(
+		const base::flat_set<const History*> &openHistories,
+		bool keepOpenHistories);
 	void releaseIdleMediaMemory(
 		const base::flat_set<const Dialogs::BasicRow*> &keep);
 	[[nodiscard]] int releaseIdleIvMemory();

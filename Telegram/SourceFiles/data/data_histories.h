@@ -58,7 +58,9 @@ public:
 	void applyPeerDialogs(const MTPmessages_PeerDialogs &dialogs);
 
 	void unloadAll();
-	[[nodiscard]] int releaseIdleSlices();
+	[[nodiscard]] int releaseIdleSlices(
+		const base::flat_set<const History*> &openHistories,
+		bool keepOpenHistories);
 	void clearAll();
 	void editHistoriesMessages(PeerData* peer, bool isHide);
 

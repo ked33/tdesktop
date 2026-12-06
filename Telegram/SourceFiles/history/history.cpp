@@ -4700,7 +4700,7 @@ bool History::takeIdleUnloaded() {
 	return blocks.empty() && !_loadedAtTop && !_loadedAtBottom;
 }
 
-int History::releaseIdleSlice() {
+int History::releaseIdleSlice(bool restoreAfterTray) {
 	auto keep = base::flat_set<not_null<HistoryItem*>>();
 	const auto keepItem = [&](HistoryItem *item) {
 		if (item) {
@@ -4787,7 +4787,7 @@ int History::releaseIdleSlice() {
 	for (const auto &item : remove) {
 		item->destroy();
 	}
-	_idleUnloaded = true;
+	_idleUnloaded = restoreAfterTray;
 	return int(remove.size());
 }
 

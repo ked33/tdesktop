@@ -215,7 +215,6 @@ public:
 		PeerId peer,
 		const SectionShow &params,
 		MsgId msgId);
-	void reloadUnloadedHistory();
 	void collectIdleMemoryKeepRows(
 		base::flat_set<const Dialogs::BasicRow*> &keep) const;
 	void releaseIdleListMemory(

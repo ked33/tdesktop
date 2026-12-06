@@ -129,7 +129,7 @@ public:
 	};
 	void clear(ClearType type, bool markEmpty = false);
 	void clearUpTill(MsgId availableMinId);
-	[[nodiscard]] int releaseIdleSlice();
+	[[nodiscard]] int releaseIdleSlice(bool restoreAfterTray);
 	[[nodiscard]] bool takeIdleUnloaded();
 
 	void applyGroupAdminChanges(const base::flat_set<UserId> &changes);

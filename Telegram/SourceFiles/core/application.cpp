@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "data/data_abstract_structure.h"
 #include "data/data_channel.h"
+#include "data/data_chat.h"
 #include "data/data_forum.h"
 #include "data/data_message_reactions.h"
 #include "data/data_session.h"
@@ -63,6 +64,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_cloud_manager.h"
 #include "lang/lang_hardcoded.h"
 #include "lang/lang_instance.h"
+#include "logs_media_navigation.h"
 #include "inline_bots/bot_attach_web_view.h"
 #include "mainwidget.h"
 #include "tray.h"
@@ -925,8 +927,9 @@ void Application::finishIdleMemoryCleanup(
 	if (Quitting()) {
 		return;
 	}
+	const auto manual = bool(done);
 	if (trayIdleMemoryBusy()
-		|| (!done && (EnhancedSettings::TrayIdleMemoryMinutes() <= 0
+		|| (!manual && (EnhancedSettings::TrayIdleMemoryMinutes() <= 0
 			|| !trayIdleWindowsHidden()))) {
 		_idleMemoryCleanupInProgress = false;
 		_trayIdleMemoryFired = false;
@@ -941,11 +944,26 @@ void Application::finishIdleMemoryCleanup(
 	auto removed = 0;
 	auto releasedReactionIcons = 0;
 	auto keepRows = base::flat_set<const Dialogs::BasicRow*>();
+	auto openHistories = base::flat_set<const History*>();
 	enumerateWindows([&](not_null<Window::Controller*> window) {
 		if (const auto controller = window->sessionController()) {
 			controller->content()->collectIdleMemoryKeepRows(keepRows);
+			const auto history = controller->activeChatCurrent().owningHistory();
+			if (history) {
+				openHistories.emplace(history);
+				if (const auto peer = history->peer->migrateFrom()) {
+					if (const auto migrated = history->owner().historyLoaded(peer)) {
+						openHistories.emplace(migrated);
+					}
+				}
+			}
 		}
 	});
+	const auto keptOpen = manual ? openHistories.size() : 0;
+	if (manual) {
+		MEDIA_NAVIGATION_CAPTURE(("memory.cleanup source=manual kept_histories=%1")
+			.arg(keptOpen));
+	}
 	enumerateWindows([&](not_null<Window::Controller*> window) {
 		if (const auto controller = window->sessionController()) {
 			controller->content()->releaseIdleListMemory(keepRows);
@@ -955,7 +973,9 @@ void Application::finishIdleMemoryCleanup(
 	auto releasedIvPages = 0;
 	for (const auto &account : _domain->orderedAccounts()) {
 		if (account->sessionExists()) {
-			removed += account->session().data().releaseIdleMemory();
+			removed += account->session().data().releaseIdleMemory(
+				openHistories,
+				manual);
 			account->session().data().releaseIdleMediaMemory(keepRows);
 			if (releaseIv) {
 				releasedIvPages += account->session().data().releaseIdleIvMemory();
@@ -964,8 +984,8 @@ void Application::finishIdleMemoryCleanup(
 				.cachedReactionIconFactory().releaseUnused();
 		}
 	}
-	LOG(("Memory cleanup: source=%1 removed_history_messages=%2."
-		).arg(source).arg(removed));
+	LOG(("Memory cleanup: source=%1 removed_history_messages=%2 kept_open_histories=%3."
+		).arg(source).arg(removed).arg(keptOpen));
 	LOG(("Memory cleanup: source=%1 released_reaction_icons=%2."
 		).arg(source).arg(releasedReactionIcons));
 	QPixmapCache::clear();
@@ -980,14 +1000,6 @@ void Application::finishIdleMemoryCleanup(
 		"objects_released",
 		before,
 		Platform::CurrentProcessMemory());
-	enumerateWindows([&](not_null<Window::Controller*> window) {
-		if (window->widget()->isHidden()) {
-			return;
-		}
-		if (const auto controller = window->sessionController()) {
-			controller->content()->reloadUnloadedHistory();
-		}
-	});
 	Spellchecker::ReleaseSyntaxHighlighting(crl::guard(this, [=] {
 		if (Quitting()) {
 			return;
