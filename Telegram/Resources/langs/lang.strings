@@ -10325,3 +10325,4 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_backup_cloud_incompatible" = "Cloud settings were skipped because this backup uses an incompatible version. Other settings can still be imported.";
 
 "lng_settings_update_manual_required" = "Install the update manually: this installation folder is protected.";
+"lng_jump_to_top" = "Jump to top";

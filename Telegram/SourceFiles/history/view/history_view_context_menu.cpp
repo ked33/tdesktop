@@ -3480,6 +3480,13 @@ base::unique_qptr<Ui::PopupMenu> FillContextMenu(
 		st::popupMenuWithIcons);
 
 	if (request.overBackground
+		&& list->elementContext() == Context::Replies) {
+		const auto target = list->delegate();
+		result->addAction(tr::lng_jump_to_top(tr::now), [=] {
+			target->listScrollTo(0);
+		});
+	}
+	if (request.overBackground
 		&& list->delegate()->listFillBackgroundMenu(result)) {
 		AddSelectMessageAction(result, request, list, true);
 		return result;

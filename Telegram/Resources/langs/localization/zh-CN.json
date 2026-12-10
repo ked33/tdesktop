@@ -1,4 +1,5 @@
 {
+    "lng_jump_to_top": "跳转到顶部",
     "lng_settings_update_manual_required": "安装目录受保护，请手动安装更新。",
     "lng_backup_cloud_incompatible": "云端设置因备份版本不兼容而被跳过。其他设置仍可导入。",
     "lng_settings_experimental_import_title": "导入实验性设置",
