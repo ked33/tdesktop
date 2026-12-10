@@ -837,9 +837,6 @@ ListWidget::ListWidget(
 	_selectScroll.scrolls(
 	) | rpl::on_next([=](int d) {
 		delegate->listScrollTo(_visibleTop + d, false);
-		if (_mouseAction == MouseAction::Selecting) {
-			mouseActionUpdate();
-		}
 	}, lifetime());
 }
 
@@ -4524,26 +4521,33 @@ void ListWidget::applyDragSelection() {
 
 void ListWidget::applyDragSelection(SelectedMap &applyTo) const {
 	if (_dragSelectAction == DragSelectAction::Selecting) {
-		const auto applyItem = [&](not_null<HistoryItem*> item) {
-			if (!_dragSelected.contains(item->fullId())
-				|| isSelectedAsGroup(applyTo, item)) {
-				return true;
+		auto items = std::vector<not_null<HistoryItem*>>();
+		items.reserve(_dragSelected.size());
+		for (const auto &itemId : _dragSelected) {
+			if (const auto item = session().data().message(itemId)) {
+				items.push_back(item);
+			}
+		}
+		ranges::sort(items, [&](not_null<HistoryItem*> a,
+				not_null<HistoryItem*> b) {
+			return _delegate->listIsLessInOrder(a, b);
+		});
+		if (_dragSelectDirectionUp) {
+			ranges::reverse(items);
+		}
+		for (const auto &item : items) {
+			if (const auto group = session().data().groups().find(item)) {
+				if (group->items.front() != item) {
+					continue;
+				}
+			}
+			if (isSelectedAsGroup(applyTo, item)) {
+				continue;
 			}
 			changeSelectionAsGroup(applyTo, item, SelectAction::Select);
-			return isSelectedAsGroup(applyTo, item)
-				&& (selectedItemsCount(&applyTo) < MessageSelectionLimit());
-		};
-		if (_dragSelectDirectionUp) {
-			for (auto i = _items.crbegin(); i != _items.crend(); ++i) {
-				if (!applyItem((*i)->data())) {
-					break;
-				}
-			}
-		} else {
-			for (const auto &view : _items) {
-				if (!applyItem(view->data())) {
-					break;
-				}
+			if (!isSelectedAsGroup(applyTo, item)
+				|| (selectedItemsCount(&applyTo) >= MessageSelectionLimit())) {
+				break;
 			}
 		}
 	} else if (_dragSelectAction == DragSelectAction::Deselecting) {
@@ -6044,20 +6048,42 @@ void ListWidget::updateDragSelection(
 			changeGroup(view->data(), add);
 		}
 	};
-	for (auto i = begin(_items); i != from; ++i) {
-		changeView(*i, false);
+	for (auto i = begin(_items); i != end(_items); ++i) {
+		changeView(*i, (i >= from) && (i < till));
 	}
-	for (auto i = from; i != till; ++i) {
-		changeView(*i, true);
-	}
-	for (auto i = till; i != end(_items); ++i) {
-		changeView(*i, false);
+
+	const auto anchor = session().data().message(_pressState.itemId);
+	const auto endpoint = session().data().message(_overState.itemId);
+	if (anchor && endpoint) {
+		const auto inRange = [&](not_null<HistoryItem*> item) {
+			return _dragSelectDirectionUp
+				? !_delegate->listIsLessInOrder(anchor, item)
+					&& !_delegate->listIsLessInOrder(item, endpoint)
+				: !_delegate->listIsLessInOrder(item, anchor)
+					&& !_delegate->listIsLessInOrder(endpoint, item);
+		};
+		const auto groupInRange = [&](not_null<HistoryItem*> item) {
+			if (const auto group = groups.find(item)) {
+				return ranges::any_of(group->items, inRange);
+			}
+			return inRange(item);
+		};
+		for (auto i = begin(_dragSelected); i != end(_dragSelected);) {
+			const auto item = session().data().message(*i);
+			if (!item || !groupInRange(item)) {
+				i = _dragSelected.erase(i);
+				changed = true;
+			} else {
+				++i;
+			}
+		}
 	}
 
 	const auto actionBefore = _dragSelectAction;
 	ensureDragSelectAction(from, till);
 	changed |= (_dragSelectAction != actionBefore);
-	if (_dragSelectAction == DragSelectAction::Selecting
+	if (changed
+		&& _dragSelectAction == DragSelectAction::Selecting
 		&& !_dragSelected.empty()) {
 		auto preview = effectiveSelectedMessages();
 		applyDragSelection(preview);
