@@ -120,6 +120,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtWidgets/QApplication>
 #include <QtCore/QMimeData>
 
+#include <span>
 #include <vector>
 
 namespace HistoryView {
@@ -134,6 +135,27 @@ constexpr auto kScrollDateHideOnDayCrossingTimeout = crl::time(3000);
 constexpr auto kSendingLandingArmTimeout = crl::time(1000);
 constexpr auto kSendingLandingSettleTimeout = crl::time(600);
 constexpr auto kSendingLandingCheckDelay = crl::time(100);
+
+void CountSelectedItem(
+		SelectionSummary &summary,
+		const SelectionData &selection,
+		HistoryItem *item) {
+	++summary.count;
+	summary.canDeleteCount += selection.canDelete;
+	summary.canForwardCount += selection.canForward;
+	summary.canMergeCount += item
+		&& Api::ClassifyMergeAlbumKind(item) != Api::MergeAlbumKind::Skip;
+}
+
+void AdjustSelectionSummary(
+		SelectionSummary &summary,
+		const SelectionSummary &change,
+		int sign) {
+	summary.count += sign * change.count;
+	summary.canDeleteCount += sign * change.canDeleteCount;
+	summary.canForwardCount += sign * change.canForwardCount;
+	summary.canMergeCount += sign * change.canMergeCount;
+}
 
 [[nodiscard]] QString NavigationId(FullMsgId id) {
 	return u"%1:%2"_q.arg(id.peer.value).arg(id.msg.bare);
@@ -958,6 +980,7 @@ void ListWidget::scheduleFirstContentRelease(
 
 void ListWidget::refreshRows(const Data::MessagesSlice &old) {
 	Expects(_viewsCapacity.empty());
+	const auto wasRefreshing = std::exchange(_refreshingRows, true);
 
 	if (_thanosController) {
 		// Main history drops the view before itemRemoved() fires.
@@ -1084,7 +1107,7 @@ void ListWidget::refreshRows(const Data::MessagesSlice &old) {
 		}
 	}
 	_viewsCapacity.clear();
-	refreshGlobalSelectedMessages();
+	refreshGlobalSelectedMessages(_dragSelection.action == DragSelectAction::None);
 
 	pruneAccessibilityIdentities();
 
@@ -1131,7 +1154,11 @@ void ListWidget::refreshRows(const Data::MessagesSlice &old) {
 			startMessageSendingAnimation(item, true);
 		});
 	}
-	if (!_itemsRevealHeight) {
+	_refreshingRows = wasRefreshing;
+	if (_mouseAction == MouseAction::Selecting
+		|| _mouseAction == MouseAction::PrepareSelect) {
+		updateSelectionAfterScroll();
+	} else if (!_itemsRevealHeight) {
 		mouseActionUpdate(QCursor::pos());
 	}
 	if (_emptyInfo) {
@@ -1954,12 +1981,23 @@ void ListWidget::visibleTopBottomUpdated(
 	if (_overlayHost) {
 		_overlayHost->updatePosition();
 	}
-	if (_mouseAction == MouseAction::Selecting) {
-		mouseActionUpdate();
+	if (!_refreshingRows
+		&& (_mouseAction == MouseAction::Selecting
+			|| _mouseAction == MouseAction::PrepareSelect)
+		&& (visibleTop != previousTop
+			|| visibleBottom - visibleTop != previousHeight)) {
+		// The viewport still has to restore its scroll anchor after a relayout.
+		_selectionScrollUpdatePending = _ownScroll || bool(_scrollTopState.item);
+		if (!_selectionScrollUpdatePending) {
+			updateSelectionAfterScroll();
+		}
 	}
 }
 
 void ListWidget::applyUpdatedScrollState() {
+	if (std::exchange(_selectionScrollUpdatePending, false)) {
+		updateSelectionAfterScroll();
+	}
 	if (!atNewestEdge()
 		&& !keepsBottomForSending()
 		&& Ui::ReleaseItemRevealLift(_itemRevealLift)) {
@@ -2130,12 +2168,12 @@ auto ListWidget::collectSelectedItems() const -> SelectedItems {
 	return collectSelectedItems(effectiveSelectedMessages());
 }
 
-auto ListWidget::collectPreviewSelectedItems() const -> SelectedItems {
-	auto selected = effectiveSelectedMessages();
-	if (_mouseAction == MouseAction::Selecting && !_dragSelected.empty()) {
-		applyDragSelection(selected);
+SelectionSummary ListWidget::selectionSummary(const SelectedMap &selected) const {
+	auto result = SelectionSummary();
+	for (const auto &[id, selection] : selected) {
+		CountSelectedItem(result, selection, session().data().message(id));
 	}
-	return collectSelectedItems(selected);
+	return result;
 }
 
 MessageIdsList ListWidget::collectSelectedIds() const {
@@ -2148,12 +2186,22 @@ MessageIdsList ListWidget::collectSelectedIds() const {
 }
 
 void ListWidget::pushSelectedItems() {
-	_delegate->listSelectionChanged(collectSelectedItems());
+	if (_dragSelection.action != DragSelectAction::None) {
+		rebaseDragSelection();
+		pushDragSelection();
+		update(0, _visibleTop, width(), _visibleBottom - _visibleTop);
+	} else {
+		_delegate->listSelectionChanged(collectSelectedItems());
+	}
 	Tgw::RefreshNativeCopy();
 }
 
-void ListWidget::pushPreviewSelectedItems() {
-	_delegate->listSelectionChanged(collectPreviewSelectedItems());
+void ListWidget::pushDragSelection() {
+	if (!_delegate->listSelectionPreview(_dragSelection.summary)) {
+		auto selected = _dragSelection.base;
+		applyDragSelection(selected);
+		_delegate->listSelectionChanged(collectSelectedItems(selected));
+	}
 }
 
 void ListWidget::removeItemSelection(
@@ -2174,7 +2222,11 @@ bool ListWidget::hasSelectedText() const {
 }
 
 bool ListWidget::hasSelectedItems() const {
-	return !effectiveSelectedMessages().empty();
+	return !usesGlobalSelectedMessages()
+		? !_selected.empty()
+		: (_dragSelection.action != DragSelectAction::None)
+		? !_dragSelection.base.empty()
+		: !globalSelectedMessagesMap().empty();
 }
 
 bool ListWidget::wasSelectedText() const {
@@ -2182,8 +2234,8 @@ bool ListWidget::wasSelectedText() const {
 }
 
 SelectionModeResult ListWidget::inSelectionMode() const {
-	const auto now = hasSelectedItems()
-		|| !_dragSelected.empty()
+	const auto now = !_dragSelection.highlighted.empty()
+		|| hasSelectedItems()
 		|| _chooseForReportReason.has_value()
 		|| (_mouseAction == MouseAction::Selecting && _lastInSelectionMode);
 	if (_lastInSelectionMode != now) {
@@ -2271,14 +2323,16 @@ auto ListWidget::effectiveSelectedMessages() const -> SelectedMap {
 	return _selected;
 }
 
-void ListWidget::refreshGlobalSelectedMessages() {
+void ListWidget::refreshGlobalSelectedMessages(bool notify) {
 	if (!canUseGlobalSelectedMessages()
 		|| !GetEnhancedBool("keep_selected_messages_across_chats")) {
 		return;
 	} else if (!usesGlobalSelectedMessages()) {
 		if (!_selected.empty()) {
 			_selected.clear();
-			pushSelectedItems();
+			if (notify) {
+				pushSelectedItems();
+			}
 			update();
 		}
 		return;
@@ -2295,13 +2349,13 @@ void ListWidget::refreshGlobalSelectedMessages() {
 			selected.emplace(item->fullId(), selectionDataForItem(item));
 		}
 	}
-	if (_selected == selected) {
-		pushSelectedItems();
-		return;
+	if (_selected != selected) {
+		_selected = std::move(selected);
+		update();
 	}
-	_selected = std::move(selected);
-	pushSelectedItems();
-	update();
+	if (notify) {
+		pushSelectedItems();
+	}
 }
 
 bool ListWidget::changesGlobalSelectedMessages(
@@ -3951,17 +4005,15 @@ auto ListWidget::computeRenderSelection(
 auto ListWidget::itemRenderSelection(
 		not_null<const Element*> view) const -> RenderSelectionState {
 	auto result = RenderSelectionState();
-	if (!_dragSelected.empty()) {
-		const auto i = _dragSelected.find(view->data()->fullId());
-		if (i != _dragSelected.end()) {
-			result.selection = (_dragSelectAction == DragSelectAction::Selecting)
-				? FullSelection
-				: TextSelection();
-			result.fullMessageSelected = (result.selection == FullSelection);
-			return result;
-		}
+	if (_dragSelection.highlighted.contains(view->data()->fullId())) {
+		result.fullMessageSelected
+			= (_dragSelection.action == DragSelectAction::Selecting);
+		result.selection = result.fullMessageSelected
+			? FullSelection
+			: TextSelection();
+		return result;
 	}
-	if (!_selected.empty() || !_dragSelected.empty()) {
+	if (!_selected.empty() || !_dragSelection.highlighted.empty()) {
 		return computeRenderSelection(&_selected, view);
 	} else if (view->data() == _selectedTextItem) {
 		result.selection = _selectedTextSelection.flatSelection();
@@ -4512,56 +4564,58 @@ bool ListWidget::eventHook(QEvent *e) {
 }
 
 void ListWidget::applyDragSelection() {
+	auto global = MessageIdsList();
+	auto globalChanged = false;
 	if (!hasSelectRestriction()) {
-		applyDragSelection(_selected);
+		if (usesGlobalSelectedMessages()) {
+			global = session().data().globalSelectedMessages();
+			const auto size = global.size();
+			if (_dragSelection.action == DragSelectAction::Selecting) {
+				auto selected = effectiveSelectedMessages();
+				applyDragSelection(selected);
+				for (const auto &id : _dragSelection.members) {
+					if (!_dragSelection.base.contains(id)
+						&& selected.contains(id)) {
+						global.push_back(id);
+					}
+				}
+			} else {
+				global.erase(
+					std::remove_if(begin(global), end(global), [&](FullMsgId id) {
+						return _dragSelection.highlighted.contains(id);
+					}),
+					end(global));
+			}
+			globalChanged = (global.size() != size);
+		} else {
+			applyDragSelection(_selected);
+		}
 	}
 	clearDragSelection(false);
-	pushSelectedItems();
+	if (globalChanged) {
+		session().data().setGlobalSelectedMessages(std::move(global));
+	} else {
+		pushSelectedItems();
+	}
 }
 
 void ListWidget::applyDragSelection(SelectedMap &applyTo) const {
-	if (_dragSelectAction == DragSelectAction::Selecting) {
-		auto items = std::vector<not_null<HistoryItem*>>();
-		items.reserve(_dragSelected.size());
-		for (const auto &itemId : _dragSelected) {
-			if (const auto item = session().data().message(itemId)) {
-				items.push_back(item);
-			}
-		}
-		ranges::sort(items, [&](not_null<HistoryItem*> a,
-				not_null<HistoryItem*> b) {
-			return _delegate->listIsLessInOrder(a, b);
-		});
-		if (_dragSelectDirectionUp) {
-			ranges::reverse(items);
-		}
-		for (const auto &item : items) {
-			if (const auto group = session().data().groups().find(item)) {
-				if (group->items.front() != item) {
-					continue;
-				}
-			}
-			if (isSelectedAsGroup(applyTo, item)) {
+	if (_dragSelection.action == DragSelectAction::Selecting) {
+		const auto limit = MessageSelectionLimit();
+		for (const auto &row : _dragSelection.rows) {
+			const auto item = session().data().message(row.id);
+			if (!item || isSelectedAsGroup(applyTo, item)) {
 				continue;
 			}
 			changeSelectionAsGroup(applyTo, item, SelectAction::Select);
 			if (!isSelectedAsGroup(applyTo, item)
-				|| (selectedItemsCount(&applyTo) >= MessageSelectionLimit())) {
+				|| selectedItemsCount(&applyTo) >= limit) {
 				break;
 			}
 		}
-	} else if (_dragSelectAction == DragSelectAction::Deselecting) {
-		for (const auto &itemId : _dragSelected) {
-			if (const auto item = session().data().message(itemId)) {
-				const auto group = session().data().groups().find(item);
-				if (group && group->items.front() != item) {
-					continue;
-				}
-				changeSelectionAsGroup(
-					applyTo,
-					item,
-					SelectAction::Deselect);
-			}
+	} else if (_dragSelection.action == DragSelectAction::Deselecting) {
+		for (const auto &id : _dragSelection.members) {
+			removeFromSelection(applyTo, id);
 		}
 	}
 }
@@ -4573,7 +4627,8 @@ TextForMimeData ListWidget::getSelectedText() const {
 HistorySelectedTextParts ListWidget::getSelectedTextParts() const {
 	auto selected = effectiveSelectedMessages();
 
-	if (_mouseAction == MouseAction::Selecting && !_dragSelected.empty()) {
+	if (_mouseAction == MouseAction::Selecting
+		&& !_dragSelection.rows.empty()) {
 		applyDragSelection(selected);
 	}
 
@@ -4630,7 +4685,8 @@ HistorySelectedTextParts ListWidget::getSelectedTextParts() const {
 Iv::RichPageBlocksSlice ListWidget::getSelectedRichBlocks() const {
 	auto selected = effectiveSelectedMessages();
 
-	if (_mouseAction == MouseAction::Selecting && !_dragSelected.empty()) {
+	if (_mouseAction == MouseAction::Selecting
+		&& !_dragSelection.rows.empty()) {
 		applyDragSelection(selected);
 	}
 
@@ -5788,6 +5844,17 @@ void ListWidget::mouseMoveEvent(QMouseEvent *e) {
 		mouseReleaseEvent(e);
 		return;
 	}
+	if ((buttonsPressed & Qt::LeftButton)
+		&& e->source() == Qt::MouseEventSynthesizedByApplication
+		&& (_mouseAction == MouseAction::Selecting
+			|| _mouseAction == MouseAction::PrepareSelect)
+		&& (_refreshingRows
+			|| _selectionScrollUpdatePending
+			|| (e->globalPos() == _mousePosition
+				&& _dragSelection.action != DragSelectAction::None))) {
+		_mousePosition = e->globalPos();
+		return;
+	}
 	if (reallyMoved) {
 		_mouseActive = true;
 		registerReadMetricsActivity();
@@ -5907,34 +5974,281 @@ void ListWidget::leaveEventHook(QEvent *e) {
 	return RpWidget::leaveEventHook(e);
 }
 
-void ListWidget::updateDragSelection() {
-	if (!_overState.itemId
-		|| !_pressState.itemId
-		|| hasSelectRestriction()) {
-		clearDragSelection();
-		return;
-	} else if (_items.empty() || !_overElement || !_selectEnabled) {
+void ListWidget::updateSelectionAfterScroll() {
+	if (_refreshingRows
+		|| (!_mouseActive && !window()->isActiveWindow())
+		|| (_mouseAction != MouseAction::Selecting
+			&& _mouseAction != MouseAction::PrepareSelect)) {
 		return;
 	}
-	const auto pressItem = session().data().message(_pressState.itemId);
-	if (!pressItem) {
+	const auto point = mapFromGlobal(_mousePosition);
+	const auto validViewport = _visibleTop < _visibleBottom;
+	const auto textView = viewForItem(_selectedTextItem);
+	const auto textTop = textView ? itemTop(textView) : 0;
+	const auto y = validViewport
+		? std::clamp(point.y(), _visibleTop, _visibleBottom - 1)
+		: point.y();
+	if (_mouseAction == MouseAction::PrepareSelect
+		|| (textView && y >= textTop && y < textTop + textView->height())) {
+		mouseActionUpdate();
+	} else if (validViewport) {
+		updateDragSelection(point);
+		_selectScroll.checkDeltaScroll(point, _visibleTop, _visibleBottom);
+	}
+}
+
+int ListWidget::dragSelectionIndex(const Element *view) const {
+	if (!view) {
+		return -1;
+	}
+	const auto y = view->y();
+	const auto from = std::lower_bound(
+		begin(_items),
+		end(_items),
+		y,
+		[](not_null<Element*> item, int top) { return item->y() < top; });
+	for (auto i = from; i != end(_items) && (*i)->y() == y; ++i) {
+		if (i->get() == view) {
+			return int(i - begin(_items));
+		}
+	}
+	return -1;
+}
+
+void ListWidget::updateDragSelection(QPoint point) {
+	if (!_pressState.itemId || hasSelectRestriction()) {
+		clearDragSelection();
+		return;
+	} else if (!_selectEnabled || _items.empty()
+		|| _visibleTop >= _visibleBottom) {
+		return;
+	}
+	const auto press = session().data().message(_pressState.itemId);
+	if (!press) {
 		return;
 	}
 
-	const auto overView = _overElement;
-	const auto pressView = viewForItem(pressItem);
-	const auto selectingUp = _delegate->listIsLessInOrder(
-		overView->data(),
-		pressItem);
-	if (selectingUp != _dragSelectDirectionUp) {
-		_dragSelectDirectionUp = selectingUp;
-		_dragSelectAction = DragSelectAction::None;
+	point.setY(std::clamp(point.y(), _visibleTop, _visibleBottom - 1));
+	auto tipIndex = findItemIndexByY(point.y());
+	while (tipIndex > 0 && _items[tipIndex]->isHidden()) {
+		--tipIndex;
 	}
-	const auto fromView = selectingUp ? overView : pressView;
-	const auto tillView = selectingUp ? pressView : overView;
-	const auto fromState = selectingUp ? _overState : _pressState;
-	const auto tillState = selectingUp ? _pressState : _overState;
-	updateDragSelection(fromView, fromState, tillView, tillState);
+	const auto tipView = _items[tipIndex];
+	if (tipView->isHidden()) {
+		return;
+	}
+	const auto tip = tipView->data();
+	const auto tipId = tip->fullId();
+	const auto pressIndex = dragSelectionIndex(viewForItem(press));
+	const auto up = (pressIndex >= 0)
+		? (tipIndex < pressIndex)
+		: (_inverted
+			? _delegate->listIsLessInOrder(press, tip)
+			: _delegate->listIsLessInOrder(tip, press));
+	const auto count = int(_items.size());
+	const auto inDragOrder = [&](int index) {
+		return up ? (count - 1 - index) : index;
+	};
+	const auto itemAt = [&](int index) { return _items[inDragOrder(index)]; };
+	const auto dragOrderLess = [&](
+			not_null<HistoryItem*> a,
+			not_null<HistoryItem*> b) {
+		return (up != _inverted)
+			? _delegate->listIsLessInOrder(b, a)
+			: _delegate->listIsLessInOrder(a, b);
+	};
+
+	const auto delta = QApplication::startDragDistance();
+	const auto reached = [&](not_null<const Element*> view, int y, bool from) {
+		return from
+			? (y < view->height() - view->marginBottom() - delta)
+			: (y >= view->marginTop() + delta);
+	};
+	const auto tipY = point.y() - itemTop(tipView);
+	const auto pressY = _pressState.point.y();
+	const auto sameRow = pressIndex == tipIndex;
+	const auto includedPress = (pressIndex < 0)
+		|| sameRow
+		|| reached(_items[pressIndex], pressY, !up);
+	const auto includedTip = sameRow
+		? (reached(tipView, std::min(tipY, pressY), true)
+			&& reached(tipView, std::max(tipY, pressY), false)
+			&& std::abs(tipY - pressY) >= delta)
+		: reached(tipView, tipY, up);
+	const auto first = (pressIndex >= 0)
+		? inDragOrder(pressIndex) + !includedPress
+		: 0;
+	const auto till = inDragOrder(tipIndex) + includedTip;
+
+	auto &drag = _dragSelection;
+	const auto wasPreview = (drag.action != DragSelectAction::None);
+	const auto previous = drag.summary;
+	if (wasPreview
+		&& (drag.up != up
+			|| (pressIndex >= 0 && drag.includedPress != includedPress))) {
+		clearDragSelection(false);
+	}
+	if (drag.action == DragSelectAction::None) {
+		if (first >= till) {
+			if (wasPreview) {
+				pushSelectedItems();
+			}
+			return;
+		}
+		drag.action = isSelected(_selected, itemAt(first)->data()->fullId())
+			? DragSelectAction::Deselecting
+			: DragSelectAction::Selecting;
+		drag.up = up;
+		drag.includedPress = includedPress;
+		rebaseDragSelection();
+	} else if (drag.previousTip == tipId && drag.includedTip == includedTip) {
+		return;
+	}
+
+	auto changed = false;
+	while (!drag.rows.empty()) {
+		const auto item = session().data().message(drag.rows.back().id);
+		if (item && ((item == tip.get())
+			? includedTip
+			: dragOrderLess(item, tip))) {
+			break;
+		}
+		retractDragSelection();
+		changed = true;
+	}
+
+	if (!drag.limited && first < till) {
+		const auto previousTip = session().data().message(drag.previousTip);
+		const auto previousIndex = dragSelectionIndex(viewForItem(previousTip));
+		const auto start = (previousIndex >= 0)
+			? std::max(first, inDragOrder(previousIndex) + drag.includedTip)
+			: first;
+		const auto before = drag.rows.size();
+		for (auto i = start; i < till; ++i) {
+			const auto view = itemAt(i);
+			const auto item = view->data();
+			if (view->isHidden()
+				|| (previousTip && previousIndex < 0
+					&& !dragOrderLess(previousTip, item))) {
+				continue;
+			}
+			if (!extendDragSelection(item)) {
+				drag.limited = true;
+				break;
+			}
+		}
+		changed |= (before != drag.rows.size());
+	}
+	drag.previousTip = tipId;
+	drag.includedTip = includedTip;
+
+	if (changed) {
+		update(0, _visibleTop, width(), _visibleBottom - _visibleTop);
+	}
+	if (!_wasSelectedText
+		&& drag.action == DragSelectAction::Selecting
+		&& !drag.rows.empty()) {
+		_wasSelectedText = true;
+		setFocus();
+	}
+	if (changed || !wasPreview || drag.summary != previous) {
+		pushDragSelection();
+	}
+}
+
+bool ListWidget::extendDragSelection(not_null<HistoryItem*> item) {
+	auto &drag = _dragSelection;
+	if (drag.highlighted.contains(item->fullId())) {
+		return true;
+	}
+	const auto group = session().data().groups().find(item);
+	using Members = std::span<const not_null<HistoryItem*>>;
+	const auto members = group ? Members(group->items) : Members(&item, 1);
+	const auto selecting = (drag.action == DragSelectAction::Selecting);
+	auto summary = SelectionSummary();
+	for (const auto &member : members) {
+		if (!_delegate->listIsItemGoodForSelection(member)) {
+			return true;
+		}
+		const auto selected = drag.base.find(member->fullId());
+		const auto alreadySelected = (selected != end(drag.base));
+		if (selecting && !alreadySelected) {
+			CountSelectedItem(summary, selectionDataForItem(member), member);
+		} else if (!selecting && alreadySelected) {
+			CountSelectedItem(summary, selected->second, member);
+		}
+	}
+	if (!summary.count) {
+		return true;
+	} else if (selecting && summary.count > drag.capacity) {
+		return false;
+	}
+
+	drag.rows.push_back({ item->fullId(), drag.members.size(), summary });
+	for (const auto &member : members) {
+		const auto id = member->fullId();
+		if (drag.highlighted.emplace(id).second) {
+			drag.members.push_back(id);
+		}
+	}
+	AdjustSelectionSummary(drag.summary, summary, selecting ? 1 : -1);
+	if (selecting) {
+		drag.capacity -= summary.count;
+	}
+	return true;
+}
+
+void ListWidget::retractDragSelection() {
+	auto &drag = _dragSelection;
+	const auto selecting = (drag.action == DragSelectAction::Selecting);
+	const auto &row = drag.rows.back();
+	AdjustSelectionSummary(drag.summary, row.changed, selecting ? -1 : 1);
+	if (selecting) {
+		drag.capacity += row.changed.count;
+	}
+	while (drag.members.size() > row.firstMember) {
+		drag.highlighted.erase(drag.members.back());
+		drag.members.pop_back();
+	}
+	drag.rows.pop_back();
+	drag.limited = false;
+}
+
+void ListWidget::rebaseDragSelection() {
+	auto &drag = _dragSelection;
+	const auto previous = std::exchange(drag.rows, {});
+	drag.base = effectiveSelectedMessages();
+	drag.summary = selectionSummary(drag.base);
+	drag.capacity = MessageSelectionLimit() - selectedItemsCount(&_selected);
+	drag.highlighted.clear();
+	drag.members.clear();
+	drag.previousTip = FullMsgId();
+	drag.includedTip = false;
+	drag.limited = false;
+	for (const auto &row : previous) {
+		if (const auto item = session().data().message(row.id)) {
+			if (!extendDragSelection(item)) {
+				drag.limited = true;
+				break;
+			}
+			drag.previousTip = row.id;
+			drag.includedTip = true;
+		}
+	}
+}
+
+void ListWidget::clearDragSelection(bool notify) {
+	if (_dragSelection.action == DragSelectAction::None) {
+		return;
+	}
+	const auto hadHighlight = !_dragSelection.highlighted.empty();
+	_dragSelection = DragSelection();
+	if (hadHighlight) {
+		update(0, _visibleTop, width(), _visibleBottom - _visibleTop);
+	}
+	if (notify && hadHighlight) {
+		pushSelectedItems();
+	}
 }
 
 void ListWidget::onTouchSelect() {
@@ -5942,195 +6256,6 @@ void ListWidget::onTouchSelect() {
 	_touchSelect = true;
 	_touchMaybeSelecting = true;
 	mouseActionStart(_touchPos, Qt::LeftButton, true);
-}
-
-void ListWidget::updateDragSelection(
-		const Element *fromView,
-		const MouseState &fromState,
-		const Element *tillView,
-		const MouseState &tillState) {
-	Expects(fromView != nullptr || tillView != nullptr);
-
-	const auto delta = QApplication::startDragDistance();
-
-	const auto includeFrom = [&] (
-			not_null<const Element*> view,
-			const MouseState &state) {
-		const auto bottom = view->height() - view->marginBottom();
-		return (state.point.y() < bottom - delta);
-	};
-	const auto includeTill = [&] (
-			not_null<const Element*> view,
-			const MouseState &state) {
-		const auto top = view->marginTop();
-		return (state.point.y() >= top + delta);
-	};
-	const auto includeSingleItem = [&] (
-			not_null<const Element*> view,
-			const MouseState &state1,
-			const MouseState &state2) {
-		const auto top = view->marginTop();
-		const auto bottom = view->height() - view->marginBottom();
-		const auto y1 = std::min(state1.point.y(), state2.point.y());
-		const auto y2 = std::max(state1.point.y(), state2.point.y());
-		return (y1 < bottom - delta && y2 >= top + delta)
-			? (y2 - y1 >= delta)
-			: false;
-	};
-
-	const auto from = [&] {
-		const auto result = fromView ? ranges::find(
-			_items,
-			fromView,
-			[](auto view) { return view.get(); }) : end(_items);
-		return (result == end(_items))
-			? begin(_items)
-			: (fromView == tillView || includeFrom(fromView, fromState))
-			? result
-			: (result + 1);
-	}();
-	const auto till = [&] {
-		if (fromView == tillView) {
-			return (from == end(_items))
-				? from
-				: includeSingleItem(fromView, fromState, tillState)
-				? (from + 1)
-				: from;
-		}
-		const auto result = tillView ? ranges::find(
-			_items,
-			tillView,
-			[](auto view) { return view.get(); }) : end(_items);
-		return (result == end(_items))
-			? end(_items)
-			: includeTill(tillView, tillState)
-			? (result + 1)
-			: result;
-	}();
-	if (from < till) {
-		updateDragSelection(from, till);
-	} else {
-		clearDragSelection();
-	}
-}
-
-void ListWidget::updateDragSelection(
-		std::vector<not_null<Element*>>::const_iterator from,
-		std::vector<not_null<Element*>>::const_iterator till) {
-	Expects(from < till);
-
-	auto changed = false;
-	const auto &groups = session().data().groups();
-	const auto changeItem = [&](not_null<HistoryItem*> item, bool add) {
-		const auto itemId = item->fullId();
-		if (add) {
-			changed |= _dragSelected.emplace(itemId).second;
-		} else {
-			changed |= _dragSelected.remove(itemId);
-		}
-	};
-	const auto changeGroup = [&](not_null<HistoryItem*> item, bool add) {
-		if (const auto group = groups.find(item)) {
-			for (const auto &item : group->items) {
-				if (!_delegate->listIsItemGoodForSelection(item)) {
-					return;
-				}
-			}
-			for (const auto &item : group->items) {
-				changeItem(item, add);
-			}
-		} else if (_delegate->listIsItemGoodForSelection(item)) {
-			changeItem(item, add);
-		}
-	};
-	const auto changeView = [&](not_null<Element*> view, bool add) {
-		if (!view->isHidden()) {
-			changeGroup(view->data(), add);
-		}
-	};
-	for (auto i = begin(_items); i != end(_items); ++i) {
-		changeView(*i, (i >= from) && (i < till));
-	}
-
-	const auto anchor = session().data().message(_pressState.itemId);
-	const auto endpoint = session().data().message(_overState.itemId);
-	if (anchor && endpoint) {
-		const auto inRange = [&](not_null<HistoryItem*> item) {
-			return _dragSelectDirectionUp
-				? !_delegate->listIsLessInOrder(anchor, item)
-					&& !_delegate->listIsLessInOrder(item, endpoint)
-				: !_delegate->listIsLessInOrder(item, anchor)
-					&& !_delegate->listIsLessInOrder(endpoint, item);
-		};
-		const auto groupInRange = [&](not_null<HistoryItem*> item) {
-			if (const auto group = groups.find(item)) {
-				return ranges::any_of(group->items, inRange);
-			}
-			return inRange(item);
-		};
-		for (auto i = begin(_dragSelected); i != end(_dragSelected);) {
-			const auto item = session().data().message(*i);
-			if (!item || !groupInRange(item)) {
-				i = _dragSelected.erase(i);
-				changed = true;
-			} else {
-				++i;
-			}
-		}
-	}
-
-	const auto actionBefore = _dragSelectAction;
-	ensureDragSelectAction(from, till);
-	changed |= (_dragSelectAction != actionBefore);
-	if (changed
-		&& _dragSelectAction == DragSelectAction::Selecting
-		&& !_dragSelected.empty()) {
-		auto preview = effectiveSelectedMessages();
-		applyDragSelection(preview);
-		for (auto i = begin(_dragSelected); i != end(_dragSelected);) {
-			const auto item = session().data().message(*i);
-			if (item && isSelectedAsGroup(preview, item)) {
-				++i;
-			} else {
-				i = _dragSelected.erase(i);
-				changed = true;
-			}
-		}
-	}
-	if (changed) {
-		pushPreviewSelectedItems();
-	}
-	update();
-}
-
-void ListWidget::ensureDragSelectAction(
-		std::vector<not_null<Element*>>::const_iterator from,
-		std::vector<not_null<Element*>>::const_iterator till) {
-	if (_dragSelectAction != DragSelectAction::None) {
-		return;
-	}
-	const auto start = _dragSelectDirectionUp ? (till - 1) : from;
-	const auto startId = (*start)->data()->fullId();
-	_dragSelectAction = effectiveSelectedMessages().contains(startId)
-		? DragSelectAction::Deselecting
-		: DragSelectAction::Selecting;
-	if (!_wasSelectedText
-		&& !_dragSelected.empty()
-		&& _dragSelectAction == DragSelectAction::Selecting) {
-		_wasSelectedText = true;
-		setFocus();
-	}
-}
-
-void ListWidget::clearDragSelection(bool notify) {
-	_dragSelectAction = DragSelectAction::None;
-	if (!_dragSelected.empty()) {
-		_dragSelected.clear();
-		update();
-		if (notify) {
-			pushSelectedItems();
-		}
-	}
 }
 
 void ListWidget::mouseActionStart(
@@ -6381,10 +6506,13 @@ void ListWidget::mouseActionFinish(
 			}
 		}
 	} else if (_mouseAction == MouseAction::Selecting) {
-		if (!_dragSelected.empty()) {
+		if (!_dragSelection.rows.empty()) {
 			applyDragSelection();
-		} else if (_selectedTextItem && !_pressWasInactive) {
-			if (_selectedTextSelection.empty()) {
+		} else {
+			clearDragSelection(false);
+			if (_selectedTextItem
+				&& !_pressWasInactive
+				&& _selectedTextSelection.empty()) {
 				clearTextSelection();
 				_delegate->listWindowSetInnerFocus();
 			}
@@ -6704,20 +6832,21 @@ void ListWidget::mouseActionUpdate() {
 		if (_cursor != cursor) {
 			setCursor((_cursor = cursor));
 		}
-	} else if (view) {
-		if (_mouseAction == MouseAction::Selecting) {
-			if (inTextSelection) {
-				setTextSelection(
-					view,
-					view->selectionFromStates(
-						_mouseTextAnchor,
-						dragState,
-						HistoryView::MouseTextSelectType(_mouseSelectType)));
-				clearDragSelection();
-			} else if (_pressState.itemId) {
-				updateDragSelection();
+	} else if (_mouseAction == MouseAction::Selecting) {
+		if (view && inTextSelection) {
+			const auto hadDrag = !_dragSelection.rows.empty();
+			clearDragSelection(false);
+			setTextSelection(
+				view,
+				view->selectionFromStates(
+					_mouseTextAnchor,
+					dragState,
+					HistoryView::MouseTextSelectType(_mouseSelectType)));
+			if (hadDrag) {
+				pushSelectedItems();
 			}
-		} else if (_mouseAction == MouseAction::Dragging) {
+		} else if (_pressState.itemId) {
+			updateDragSelection(point);
 		}
 	}
 
@@ -7269,6 +7398,18 @@ void ListWidget::viewReplaced(not_null<const Element*> was, Element *now) {
 }
 
 void ListWidget::itemRemoved(not_null<const HistoryItem*> item) {
+	const auto id = item->fullId();
+	if (_dragSelection.action != DragSelectAction::None) {
+		if (_pressState.itemId == id) {
+			mouseActionCancel();
+		} else if (_dragSelection.highlighted.contains(id)) {
+			InvokeQueued(this, [=] {
+				if (_dragSelection.highlighted.contains(id)) {
+					pushSelectedItems();
+				}
+			});
+		}
+	}
 	_sendingLanding.pending.remove(item);
 	_sendingLanding.landed.remove(item);
 	if (_reactionsItem.current() == item) {
@@ -7278,7 +7419,7 @@ void ListWidget::itemRemoved(not_null<const HistoryItem*> item) {
 		clearTextSelection();
 		_delegate->listTextSelectionUpdated();
 	}
-	const auto selected = _selected.find(item->fullId());
+	const auto selected = _selected.find(id);
 	if (selected != end(_selected)) {
 		removeItemSelection(selected);
 	}

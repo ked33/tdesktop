@@ -5626,31 +5626,37 @@ bool ChatWidget::listIsLessInOrder(
 }
 
 void ChatWidget::listSelectionChanged(SelectedItems &&items) {
-	HistoryView::TopBarWidget::SelectedState state;
-	state.count = items.size();
+	auto summary = SelectionSummary{ .count = int(items.size()) };
 	for (const auto &item : items) {
-		if (item.canDelete) {
-			++state.canDeleteCount;
-		}
-		if (item.canForward) {
-			++state.canForwardCount;
-		}
-		if (const auto historyItem = session().data().message(item.msgId)
-			; historyItem
-			&& Api::ClassifyMergeAlbumKind(historyItem)
-				!= Api::MergeAlbumKind::Skip) {
-			++state.canMergeCount;
-		}
+		summary.canDeleteCount += item.canDelete;
+		summary.canForwardCount += item.canForward;
+		const auto message = session().data().message(item.msgId);
+		summary.canMergeCount += message
+			&& Api::ClassifyMergeAlbumKind(message) != Api::MergeAlbumKind::Skip;
 	}
-	_topBar->showSelected(state);
-	if (_chooseForReport && _chooseForReport->active) {
-		_bottom->updateReportMessagesText(state.count);
-	}
-	if ((state.count > 0) && _composeSearch) {
-		_composeSearch->hideAnimated();
-	}
+	updateSelectionControls(summary);
 	if (!_inner->hasFocus() || !Ui::ScreenReaderModeActive()) {
 		doSetInnerFocus();
+	}
+}
+
+bool ChatWidget::listSelectionPreview(SelectionSummary summary) {
+	updateSelectionControls(summary);
+	return true;
+}
+
+void ChatWidget::updateSelectionControls(SelectionSummary summary) {
+	_topBar->showSelected({
+		.count = summary.count,
+		.canDeleteCount = summary.canDeleteCount,
+		.canForwardCount = summary.canForwardCount,
+		.canMergeCount = summary.canMergeCount,
+	});
+	if (_chooseForReport && _chooseForReport->active) {
+		_bottom->updateReportMessagesText(summary.count);
+	}
+	if (summary.count > 0 && _composeSearch) {
+		_composeSearch->hideAnimated();
 	}
 }
 

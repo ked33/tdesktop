@@ -204,6 +204,7 @@ public:
 		not_null<HistoryItem*> first,
 		not_null<HistoryItem*> second) override;
 	void listSelectionChanged(SelectedItems &&items) override;
+	bool listSelectionPreview(SelectionSummary summary) override;
 	void listTextSelectionUpdated() override;
 	void listMarkReadTill(not_null<HistoryItem*> item) override;
 	void listItemsAddedToEnd(
@@ -378,6 +379,7 @@ private:
 	void searchRequested();
 	void searchInTopic();
 	void updatePinnedVisibility();
+	void updateSelectionControls(SelectionSummary summary);
 
 	void confirmDeleteSelected();
 	void confirmOldForwardSelected();

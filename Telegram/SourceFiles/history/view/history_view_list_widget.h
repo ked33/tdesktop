@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/timer.h"
 #include "data/data_messages.h"
+#include "data/data_msg_id.h"
 #include "data/data_report.h"
 #include "history/view/history_view_cursor_state.h"
 #include "history/view/history_view_element.h"
@@ -27,6 +28,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/tooltip.h"
 #include "ui/dragging_scroll_manager.h"
 #include "ui/rp_widget.h"
+
+#include <unordered_set>
 
 struct ClickHandlerContext;
 struct HistorySelectedTextParts;
@@ -135,6 +138,15 @@ struct MessagesBarData {
 
 using SelectedItems = std::vector<SelectedItem>;
 
+struct SelectionSummary {
+	int count = 0;
+	int canDeleteCount = 0;
+	int canForwardCount = 0;
+	int canMergeCount = 0;
+
+	friend bool operator==(SelectionSummary, SelectionSummary) = default;
+};
+
 class ListDelegate {
 public:
 	virtual Context listContext() = 0;
@@ -152,6 +164,9 @@ public:
 		not_null<HistoryItem*> first,
 		not_null<HistoryItem*> second) = 0;
 	virtual void listSelectionChanged(SelectedItems &&items) = 0;
+	virtual bool listSelectionPreview(SelectionSummary) {
+		return false;
+	}
 	virtual void listTextSelectionUpdated() {
 	}
 	virtual void listMarkReadTill(not_null<HistoryItem*> item) = 0;
@@ -902,10 +917,10 @@ private:
 	void validateTrippleClickStartTime();
 	SelectedItems collectSelectedItems(const SelectedMap &selected) const;
 	SelectedItems collectSelectedItems() const;
-	SelectedItems collectPreviewSelectedItems() const;
+	SelectionSummary selectionSummary(const SelectedMap &selected) const;
 	MessageIdsList collectSelectedIds() const;
 	void pushSelectedItems();
-	void pushPreviewSelectedItems();
+	void pushDragSelection();
 	void removeItemSelection(
 		const SelectedMap::const_iterator &i);
 	bool hasSelectedText() const;
@@ -924,7 +939,7 @@ private:
 	SelectionData selectionDataForItem(not_null<HistoryItem*> item) const;
 	SelectedMap globalSelectedMessagesMap() const;
 	SelectedMap effectiveSelectedMessages() const;
-	void refreshGlobalSelectedMessages();
+	void refreshGlobalSelectedMessages(bool notify = true);
 	bool changesGlobalSelectedMessages(const SelectedMap *items) const;
 	int selectedItemsCount(const SelectedMap *items) const;
 	bool isSelected(const SelectedMap &items, FullMsgId itemId) const;
@@ -974,18 +989,12 @@ private:
 	bool isPressInSelectedText(
 		not_null<const Element*> view,
 		TextState state) const;
-	void updateDragSelection();
-	void updateDragSelection(
-		const Element *fromView,
-		const MouseState &fromState,
-		const Element *tillView,
-		const MouseState &tillState);
-	void updateDragSelection(
-		std::vector<not_null<Element*>>::const_iterator from,
-		std::vector<not_null<Element*>>::const_iterator till);
-	void ensureDragSelectAction(
-		std::vector<not_null<Element*>>::const_iterator from,
-		std::vector<not_null<Element*>>::const_iterator till);
+	void updateSelectionAfterScroll();
+	void updateDragSelection(QPoint point);
+	int dragSelectionIndex(const Element *view) const;
+	bool extendDragSelection(not_null<HistoryItem*> item);
+	void retractDragSelection();
+	void rebaseDragSelection();
 	void clearDragSelection(bool notify = true);
 	void applyDragSelection();
 	void applyDragSelection(SelectedMap &applyTo) const;
@@ -1182,9 +1191,26 @@ private:
 	TextForMimeData _selectedText;
 	KeyboardTextSelection _keyboardTextSelection;
 	SelectedMap _selected;
-	base::flat_set<FullMsgId> _dragSelected;
-	DragSelectAction _dragSelectAction = DragSelectAction::None;
-	bool _dragSelectDirectionUp = false;
+	struct DragSelection {
+		struct Row {
+			FullMsgId id;
+			size_t firstMember = 0;
+			SelectionSummary changed;
+		};
+		SelectedMap base;
+		std::vector<Row> rows;
+		std::vector<FullMsgId> members;
+		std::unordered_set<FullMsgId> highlighted;
+		SelectionSummary summary;
+		FullMsgId previousTip;
+		bool includedPress = false;
+		bool includedTip = false;
+		DragSelectAction action = DragSelectAction::None;
+		int capacity = 0;
+		bool up = false;
+		bool limited = false;
+	};
+	DragSelection _dragSelection;
 	// Was some text selected in current drag action.
 	bool _wasSelectedText = false;
 	std::optional<Data::ReportInput> _chooseForReportReason;
@@ -1192,6 +1218,8 @@ private:
 
 	bool _isChatWide = false;
 	bool _refreshingViewer = false;
+	bool _refreshingRows = false;
+	bool _selectionScrollUpdatePending = false;
 	bool _firstContentShown = false;
 	bool _showFinished = false;
 	bool _resizePending = false;
