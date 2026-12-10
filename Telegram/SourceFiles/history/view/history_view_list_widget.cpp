@@ -837,6 +837,9 @@ ListWidget::ListWidget(
 	_selectScroll.scrolls(
 	) | rpl::on_next([=](int d) {
 		delegate->listScrollTo(_visibleTop + d, false);
+		if (_mouseAction == MouseAction::Selecting) {
+			mouseActionUpdate();
+		}
 	}, lifetime());
 }
 
@@ -1953,6 +1956,9 @@ void ListWidget::visibleTopBottomUpdated(
 	_emojiInteractions->visibleAreaUpdated(_visibleTop, _visibleBottom);
 	if (_overlayHost) {
 		_overlayHost->updatePosition();
+	}
+	if (_mouseAction == MouseAction::Selecting) {
+		mouseActionUpdate();
 	}
 }
 
