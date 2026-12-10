@@ -27,6 +27,7 @@ menuIconStickers: icon {{ "menu/stickers", menuIconColor }};
 menuIconEmoji: icon {{ "menu/emoji", menuIconColor }};
 menuIconCancel: icon {{ "menu/cancel", menuIconColor }};
 menuIconShowInChat: icon {{ "menu/show_in_chat", menuIconColor }};
+menuIconJumpToTop: icon {{ "menu/jump_to_top-24x24", menuIconColor }};
 menuIconStealth: icon {{ "menu/stealth", menuIconColor }};
 menuIconStealthLocked: icon {{ "menu/stealth_locked", menuIconColor }};
 menuIconGif: icon {{ "menu/gif", menuIconColor }};

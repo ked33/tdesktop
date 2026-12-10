@@ -3484,7 +3484,7 @@ base::unique_qptr<Ui::PopupMenu> FillContextMenu(
 		&& list->elementContext() == Context::Replies) {
 		result->addAction(tr::lng_jump_to_top(tr::now), [=] {
 			list->showAtPosition(Data::MinMessagePosition, {});
-		});
+		}, &st::menuIconJumpToTop);
 	}
 	if (request.overBackground
 		&& list->delegate()->listFillBackgroundMenu(result)) {
