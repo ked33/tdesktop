@@ -51,6 +51,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_forum_topic.h"
 #include "data/data_groups.h"
 #include "data/data_media_types.h"
+#include "data/data_messages.h"
 #include "data/data_message_reactions.h"
 #include "data/data_photo.h"
 #include "data/data_photo_media.h"
@@ -3481,9 +3482,8 @@ base::unique_qptr<Ui::PopupMenu> FillContextMenu(
 
 	if (request.overBackground
 		&& list->elementContext() == Context::Replies) {
-		const auto target = list->delegate();
 		result->addAction(tr::lng_jump_to_top(tr::now), [=] {
-			target->listScrollTo(0);
+			list->showAtPosition(Data::MinMessagePosition, {});
 		});
 	}
 	if (request.overBackground
