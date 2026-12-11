@@ -955,6 +955,55 @@ namespace Settings {
 				}));
 		});
 
+		const auto addSearchResultShortcutButton = [&](
+				const QString &key,
+				auto titleFn,
+				auto placeholderFn) {
+			const auto currentLabel = [=] {
+				return ChatSwitchShortcutBox::ShortcutLabel(
+					GetEnhancedString(key));
+			};
+			auto value = rpl::single(
+				currentLabel()
+			) | rpl::then(
+				_SearchResultShortcutsChanged.events()
+			) | rpl::map([=] {
+				return currentLabel();
+			});
+			auto button = trackSearch(
+				AddButtonWithLabel(
+					container,
+					titleFn(),
+					std::move(value),
+					st::settingsButtonNoIcon
+				),
+				u"enhanced/"_q + key);
+			button->events(
+			) | rpl::on_next([=](not_null<QEvent*> e) {
+				if (e->type() == QEvent::UpdateLater) {
+					_SearchResultShortcutsChanged.fire({});
+				}
+			}, container->lifetime());
+			button->addClickHandler([=] {
+				Ui::show(Box<ChatSwitchShortcutBox>(
+					key,
+					titleFn(),
+					placeholderFn(),
+					[] {
+						return tr::lng_settings_search_result_shortcut_invalid(
+							tr::now);
+					}));
+			});
+		};
+		addSearchResultShortcutButton(
+			u"search_result_next_shortcut"_q,
+			[] { return tr::lng_settings_search_result_next_shortcut_title(); },
+			[] { return tr::lng_settings_search_result_next_shortcut_placeholder(); });
+		addSearchResultShortcutButton(
+			u"search_result_previous_shortcut"_q,
+			[] { return tr::lng_settings_search_result_previous_shortcut_title(); },
+			[] { return tr::lng_settings_search_result_previous_shortcut_placeholder(); });
+
 		const auto addSelectedShortcutButton = [&](
 				const QString &key,
 				auto titleFn) {
@@ -2247,6 +2296,12 @@ namespace Settings {
 		addButton(
 			u"enhanced/global_search_shortcut"_q,
 			tr::lng_settings_global_search_shortcut_title(tr::now));
+		addButton(
+			u"enhanced/search_result_next_shortcut"_q,
+			tr::lng_settings_search_result_next_shortcut_title(tr::now));
+		addButton(
+			u"enhanced/search_result_previous_shortcut"_q,
+			tr::lng_settings_search_result_previous_shortcut_title(tr::now));
 		addToggle(
 			u"enhanced/multiple_chat_windows"_q,
 			tr::lng_settings_multiple_chat_windows(tr::now),

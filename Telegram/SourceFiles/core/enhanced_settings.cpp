@@ -297,6 +297,8 @@ namespace EnhancedSettings {
 			ensureString(qsl("chat_switch_persistent_shortcut"), QString());
 			ensureString(qsl("jump_to_dialog_shortcut"), qsl("alt+e"));
 			ensureString(qsl("global_search_shortcut"), qsl("ctrl+alt+f"));
+			ensureString(u"search_result_next_shortcut"_q, QString());
+			ensureString(u"search_result_previous_shortcut"_q, QString());
 			ensureString(qsl("custom_chat_shortcuts"), QString());
 			ensureBool(qsl("double_click_copy_link"), false);
 			ensureString(qsl("no_forwards_badge_color"), qsl("#ecbb71"));
@@ -1160,6 +1162,8 @@ namespace EnhancedSettings {
 		settings.insert(qsl("chat_switch_persistent_shortcut"), "");
 		settings.insert(qsl("jump_to_dialog_shortcut"), "alt+e");
 		settings.insert(qsl("global_search_shortcut"), "ctrl+alt+f");
+		settings.insert(u"search_result_next_shortcut"_q, "");
+		settings.insert(u"search_result_previous_shortcut"_q, "");
 		settings.insert(qsl("custom_chat_shortcuts"), "");
 		settings.insert(qsl("double_click_copy_link"), false);
 		settings.insert(qsl("no_forwards_badge_color"), "#ecbb71");
@@ -1369,6 +1373,12 @@ namespace EnhancedSettings {
 		settings.insert(
 			qsl("global_search_shortcut"),
 			GetEnhancedString("global_search_shortcut"));
+		settings.insert(
+			u"search_result_next_shortcut"_q,
+			GetEnhancedString(u"search_result_next_shortcut"_q));
+		settings.insert(
+			u"search_result_previous_shortcut"_q,
+			GetEnhancedString(u"search_result_previous_shortcut"_q));
 		settings.insert(
 			qsl("custom_chat_shortcuts"),
 			GetEnhancedString("custom_chat_shortcuts"));

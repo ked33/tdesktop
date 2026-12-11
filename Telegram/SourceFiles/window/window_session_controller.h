@@ -583,6 +583,7 @@ public:
 	}
 	void removeLayerBlackout();
 	[[nodiscard]] bool isLayerShown() const;
+	[[nodiscard]] bool isChatSwitchShown() const;
 	[[nodiscard]] rpl::producer<bool> boxShownValue() const;
 	void registerActiveLayerSection(SectionWidget *section);
 	void unregisterActiveLayerSection(SectionWidget *section);

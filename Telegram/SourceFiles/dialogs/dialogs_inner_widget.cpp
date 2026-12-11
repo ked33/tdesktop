@@ -7689,6 +7689,25 @@ bool InnerWidget::isCommunityBadgePressOnNarrow() const {
 		*_st);
 }
 
+bool InnerWidget::chooseAdjacentSearchResult(bool next) {
+	if (_state != WidgetState::Filtered || _searchResults.empty()) {
+		return false;
+	}
+	const auto count = int(_searchResults.size());
+	const auto index = hasCurrentSearchResult()
+		? (_searchResultSelectionIndex + (next ? 1 : -1))
+		: (next ? 0 : count - 1);
+	if (!base::in_range(index, 0, count)) {
+		return true;
+	}
+	clearPendingSearchResultClick();
+	const auto offset = int(_hashtagResults.size()
+		+ _filterResults.size()
+		+ _peerSearchResults.size()
+		+ _previewResults.size());
+	return selectChildByIndex(offset + index) && chooseRow();
+}
+
 bool InnerWidget::chooseRow(
 		Qt::KeyboardModifiers modifiers,
 		MsgId pressedTopicRootId,

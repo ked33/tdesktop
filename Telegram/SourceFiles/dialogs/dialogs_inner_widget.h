@@ -205,6 +205,7 @@ public:
 		Qt::KeyboardModifiers modifiers = {},
 		MsgId pressedTopicRootId = {},
 		PeerId pressedSublistPeerId = {});
+	bool chooseAdjacentSearchResult(bool next);
 	bool processKeyDispatch(QKeyEvent *e);
 
 	void scrollToEntry(const RowDescriptor &entry);

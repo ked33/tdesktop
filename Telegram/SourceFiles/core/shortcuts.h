@@ -167,6 +167,9 @@ void ShowPersistentChatSwitch();
 [[nodiscard]] bool MatchesCommand(
 	not_null<QKeyEvent*> event,
 	Command command);
+[[nodiscard]] bool MatchesEnhancedShortcut(
+	not_null<QKeyEvent*> event,
+	const QString &settingKey);
 
 struct ChatSwitchRequest {
 	Qt::Key action = Qt::Key_Tab; // Key_Tab, Key_Backtab, Key_Escape or empty.

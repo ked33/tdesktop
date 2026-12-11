@@ -1058,7 +1058,7 @@ bool CancelChatSwitch(Qt::Key result) {
 bool MatchesEnhancedShortcut(
 		not_null<QKeyEvent*> event,
 		const QString &settingKey) {
-	if (event->isAutoRepeat()) {
+	if (Paused || event->isAutoRepeat()) {
 		return false;
 	}
 	const auto configured = GetEnhancedString(settingKey).trimmed();

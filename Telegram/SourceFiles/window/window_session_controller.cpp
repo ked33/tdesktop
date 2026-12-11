@@ -3499,6 +3499,10 @@ bool SessionController::isLayerShown() const {
 	return _window->isLayerShown();
 }
 
+bool SessionController::isChatSwitchShown() const {
+	return _chatSwitchProcess != nullptr;
+}
+
 rpl::producer<bool> SessionController::boxShownValue() const {
 	return _window->boxShownValue();
 }

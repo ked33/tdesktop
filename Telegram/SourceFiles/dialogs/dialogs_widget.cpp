@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/qt/qt_common_adapters.h"
 #include "base/qt/qt_key_modifiers.h"
 #include "base/call_delayed.h"
+#include "base/event_filter.h"
 #include "base/options.h"
 #include "boxes/peers/community_box.h"
 #include "boxes/peers/community_pending_requests_box.h"
@@ -119,6 +120,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QMimeData>
 #include <QtCore/QRegularExpression>
 #include <QtGui/QTextBlock>
+#include <QtWidgets/QApplication>
 #include <QtWidgets/QScrollBar>
 #include <QtWidgets/QTextEdit>
 
@@ -1644,6 +1646,36 @@ void Widget::setupDownloadBar() {
 }
 
 void Widget::setupShortcuts(not_null<Window::SessionController *> controller) {
+	base::install_event_filter(qApp, [=](not_null<QEvent*> event) {
+		const auto type = event->type();
+		if ((type != QEvent::ShortcutOverride && type != QEvent::KeyPress)
+			|| !isActiveWindow()
+			|| controller->window().locked()
+			|| controller->isLayerShown()
+			|| controller->isChatSwitchShown()
+			|| QApplication::activePopupWidget()
+			|| _childList
+			|| _inner->state() != WidgetState::Filtered
+			|| !_inner->hasMessageSearchResults()
+			|| _searchState.query.isEmpty()) {
+			return base::EventFilterResult::Continue;
+		}
+		const auto key = static_cast<QKeyEvent*>(event.get());
+		const auto next = Shortcuts::MatchesEnhancedShortcut(
+			key,
+			u"search_result_next_shortcut"_q);
+		if (!next && !Shortcuts::MatchesEnhancedShortcut(
+			key,
+			u"search_result_previous_shortcut"_q)) {
+			return base::EventFilterResult::Continue;
+		} else if (type == QEvent::KeyPress
+			&& !_inner->chooseAdjacentSearchResult(next)) {
+			return base::EventFilterResult::Continue;
+		}
+		event->accept();
+		return base::EventFilterResult::Cancel;
+	}, lifetime());
+
 	const auto triggerGlobalSearch = [=] {
 		if (_openedFolder) {
 			controller->closeFolder();
