@@ -45,8 +45,6 @@ public:
 		not_null<Data::Thread*> thread,
 		base::flat_map<not_null<PeerData*>, Ui::PeerUserpicView> &userpics);
 
-	[[nodiscard]] rpl::producer<> selectRequests() const;
-
 	void setSelected(
 		bool selected,
 		anim::type animated = anim::type::normal);
@@ -57,9 +55,7 @@ private:
 		base::flat_map<not_null<PeerData*>, Ui::PeerUserpicView> &userpics);
 
 	void paintEvent(QPaintEvent *e) override;
-	void mouseMoveEvent(QMouseEvent *e) override;
 
-	rpl::event_stream<> _selectRequests;
 	Ui::Animations::Simple _overAnimation;
 	bool _selected = false;
 
@@ -164,10 +160,6 @@ void Button::setup(
 	show();
 }
 
-rpl::producer<> Button::selectRequests() const {
-	return _selectRequests.events();
-}
-
 void Button::setSelected(bool selected, anim::type animated) {
 	if (_selected == selected) {
 		if (animated == anim::type::instant) {
@@ -205,12 +197,6 @@ void Button::paintEvent(QPaintEvent *e) {
 	const auto r = QRectF(rect()).marginsRemoved(
 		{ line / 2., line / 2., line / 2., line / 2. });
 	p.drawRoundedRect(r, radius, radius);
-}
-
-void Button::mouseMoveEvent(QMouseEvent *e) {
-	if (!_selected) {
-		_selectRequests.fire({});
-	}
 }
 
 } // namespace
@@ -537,9 +523,6 @@ void ChatSwitchProcess::updateVisibleEntries() {
 		if (!entry.button) {
 			entry.button = std::make_unique<Button>(_content.get(), thread, _userpics);
 			const auto raw = entry.button.get();
-			raw->selectRequests() | rpl::on_next([=] {
-				setSelected(i, false);
-			}, raw->lifetime());
 			const auto weak = entry.thread;
 			raw->setClickedCallback([=] {
 				if (const auto alive = weak.get()) {

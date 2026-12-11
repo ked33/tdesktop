@@ -1270,6 +1270,33 @@ bool TriggerChatSwitch(Qt::Key action, Qt::Key modifier) {
 	return true;
 }
 
+bool HandleAltChatSwitch(not_null<QKeyEvent*> event) {
+	const auto forward = IsAltXChatSwitch(event);
+	if (!forward && !IsAltShiftTabChatSwitch(event)) {
+		return false;
+	}
+	const auto key = Qt::Key(event->key());
+	const auto modifiers = event->modifiers();
+	if (Data.handles(modifiers | key)
+		|| (forward
+			&& Data.handles(QKeySequence(Qt::AltModifier | Qt::Key_X)))
+		|| (!forward
+			&& (Data.handles(QKeySequence(Qt::AltModifier | Qt::Key_Backtab))
+				|| Data.handles(Qt::AltModifier | Qt::ShiftModifier | Qt::Key_Tab)
+				|| Data.handles(Qt::AltModifier | Qt::ShiftModifier | Qt::Key_Backtab)))) {
+		return false;
+	} else if (event->type() == QEvent::ShortcutOverride) {
+		event->accept();
+		return true;
+	}
+	const auto modifier = IsAltChatSwitchModifier(ChatSwitchModifier)
+		? ChatSwitchModifier
+		: Qt::Key_Alt;
+	return TriggerChatSwitch(
+		forward ? Qt::Key_Tab : Qt::Key_Backtab,
+		modifier);
+}
+
 bool HandlePossibleChatSwitch(not_null<QKeyEvent*> event) {
 	const auto type = event->type();
 	if (Paused) {
@@ -1343,31 +1370,10 @@ bool HandlePossibleChatSwitch(not_null<QKeyEvent*> event) {
 				? ChatSwitchModifier
 				: (Platform::IsMac() ? Qt::Key_Meta : Qt::Key_Control);
 			return TriggerChatSwitch(action, modifier);
-		} else if (IsAltXChatSwitch(event)) {
-			if (Data.handles(modifiers | key)
-				|| Data.handles(QKeySequence(Qt::AltModifier | Qt::Key_X))) {
-				return false;
-			}
-			const auto modifier = IsAltChatSwitchModifier(ChatSwitchModifier)
-				? ChatSwitchModifier
-				: Qt::Key_Alt;
-			return TriggerChatSwitch(Qt::Key_Tab, modifier);
-		} else if (IsAltShiftTabChatSwitch(event)) {
-			if (Data.handles(modifiers | key)
-				|| Data.handles(QKeySequence(Qt::AltModifier | Qt::Key_Backtab))
-				|| Data.handles(Qt::AltModifier | Qt::ShiftModifier | Qt::Key_Tab)
-				|| Data.handles(Qt::AltModifier | Qt::ShiftModifier | Qt::Key_Backtab)) {
-				return false;
-			}
-			const auto modifier = IsAltChatSwitchModifier(ChatSwitchModifier)
-				? ChatSwitchModifier
-				: Qt::Key_Alt;
-			return TriggerChatSwitch(Qt::Key_Backtab, modifier);
 		}
+		return HandleAltChatSwitch(event);
 	} else if (type == QEvent::KeyPress) {
-		if (ChatSwitchStarted
-			&& IsAltChatSwitchModifier(ChatSwitchModifier)
-			&& (IsAltXChatSwitch(event) || IsAltShiftTabChatSwitch(event))) {
+		if (HandleAltChatSwitch(event)) {
 			return true;
 		}
 		if (StartJumpToDialog(event)) {
