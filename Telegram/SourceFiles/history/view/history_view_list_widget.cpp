@@ -1264,6 +1264,15 @@ std::optional<int> ListWidget::scrollTopForPosition(
 	}
 	if (_visibleTop >= _visibleBottom) {
 		return std::nullopt;
+	} else if (position == Data::MinMessagePosition) {
+		if (_inverted) {
+			if (loadedAtBottom()) {
+				return height() - (_visibleBottom - _visibleTop);
+			}
+		} else if (loadedAtTop()) {
+			return 0;
+		}
+		return std::nullopt;
 	} else if (position == Data::MaxMessagePosition) {
 		if (_inverted) {
 			if (loadedAtTop()) {
@@ -1643,7 +1652,8 @@ bool ListWidget::showAtPositionNow(
 	if (!scrollTop.has_value()) {
 		return false;
 	}
-	if (position != Data::MaxMessagePosition
+	if (position != Data::MinMessagePosition
+		&& position != Data::MaxMessagePosition
 		&& position != Data::UnreadMessagePosition) {
 		const auto item = session().data().message(position.fullId);
 		const auto mayScrollToPart = !params.highlight.empty()
