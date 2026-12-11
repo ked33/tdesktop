@@ -164,6 +164,7 @@ void Button::setSelected(bool selected, anim::type animated) {
 	if (_selected == selected) {
 		if (animated == anim::type::instant) {
 			_overAnimation.stop();
+			update();
 		}
 		return;
 	}
