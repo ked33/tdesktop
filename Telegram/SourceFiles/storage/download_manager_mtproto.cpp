@@ -1160,7 +1160,8 @@ void DownloadManagerMtproto::requestSucceeded(
 		MTP::DcId dcId,
 		int index,
 		int amountAtRequestStart,
-		crl::time timeAtRequestStart) {
+		crl::time timeAtRequestStart,
+		bool floodDelayed) {
 	using namespace rpl::mappers;
 
 	const auto i = _balanceData.find(dcId);
@@ -1173,13 +1174,14 @@ void DownloadManagerMtproto::requestSucceeded(
 	const auto parts = amountAtRequestStart / kDownloadPartSize;
 	const auto now = crl::now();
 	const auto duration = (now - timeAtRequestStart);
-	DEBUG_LOG(("Download (%1,%2) request done, duration: %3, parts: %4%5"
-		).arg(dcId
-		).arg(index
-		).arg(duration
-		).arg(parts
-		).arg(overloaded ? " (overloaded)" : ""));
-	if (overloaded) {
+	DEBUG_LOG(("Download (%1,%2) request done, duration: %3, parts: %4%5%6")
+		.arg(dcId)
+		.arg(index)
+		.arg(duration)
+		.arg(parts)
+		.arg(overloaded ? " (overloaded)" : "")
+		.arg(floodDelayed ? " (flood-delayed)" : ""));
+	if (overloaded || floodDelayed) {
 		return;
 	}
 	recordSmartRequestSuccess(dcId, duration, now);
@@ -1977,7 +1979,7 @@ void DownloadMtprotoTask::placeSentRequest(
 		const RequestData &requestData,
 		bool content) {
 	if (_sentRequests.empty()) {
-		subscribeToTransferLimits();
+		subscribeToDelays();
 	}
 
 	const auto preview = content && isMediaPreview();
@@ -1998,6 +2000,7 @@ void DownloadMtprotoTask::placeSentRequest(
 	}
 	i->second.sent = crl::now();
 	i->second.referenceAt = 0;
+	i->second.floodDelayed = false;
 	const auto trace = downloadTrace();
 	++trace->sent;
 	if (!trace->firstSent) {
@@ -2012,18 +2015,18 @@ void DownloadMtprotoTask::placeSentRequest(
 	Ensures(ok1 && ok2);
 }
 
-void DownloadMtprotoTask::subscribeToTransferLimits() {
-	if (_transferLimitSubscription) {
+void DownloadMtprotoTask::subscribeToDelays() {
+	if (_delaysLifetime) {
 		return;
 	}
 	_owner->api().instance().requestErrors(
 	) | rpl::on_next([=](const MTP::RequestRetryInfo &info) {
 		logAvatarFailure(info);
-	}, _transferLimitSubscription);
+	}, _delaysLifetime);
 	_owner->api().instance().requestRetries(
 	) | rpl::on_next([=](const MTP::RequestRetryInfo &info) {
 		handleRequestRetry(info);
-	}, _transferLimitSubscription);
+	}, _delaysLifetime);
 	_owner->api().instance().transferLimits(
 	) | rpl::on_next([=](const MTP::TransferLimitInfo &info) {
 		if (_sentRequests.contains(info.requestId) && !info.upload) {
@@ -2032,7 +2035,7 @@ void DownloadMtprotoTask::subscribeToTransferLimits() {
 		if (info.logDetails && !info.upload) {
 			logTransferLimitSource(info);
 		}
-	}, _transferLimitSubscription);
+	}, _delaysLifetime);
 	_owner->api().instance().nonPremiumDelayedRequests(
 	) | rpl::on_next([=](const auto &data) {
 		if (!_sentRequests.contains(data.first)) {
@@ -2053,7 +2056,14 @@ void DownloadMtprotoTask::subscribeToTransferLimits() {
 					: DocumentId(0),
 				data.second);
 		}
-	}, _transferLimitSubscription);
+	}, _delaysLifetime);
+	_owner->api().instance().floodDelayedRequests(
+	) | rpl::on_next([=](mtpRequestId id) {
+		const auto i = _sentRequests.find(id);
+		if (i != end(_sentRequests)) {
+			i->second.floodDelayed = true;
+		}
+	}, _delaysLifetime);
 }
 
 void DownloadMtprotoTask::handleRequestRetry(
@@ -2315,7 +2325,7 @@ auto DownloadMtprotoTask::finishSentRequest(
 	const auto ok = _requestByOffset.remove(result.offset);
 
 	if (_sentRequests.empty()) {
-		_transferLimitSubscription.destroy();
+		_delaysLifetime.destroy();
 	}
 
 	if (reason == FinishRequestReason::Success) {
@@ -2323,7 +2333,8 @@ auto DownloadMtprotoTask::finishSentRequest(
 			dcId(),
 			result.sessionIndex,
 			result.requestedInSession,
-			result.sent);
+			result.sent,
+			result.floodDelayed);
 	}
 
 	Ensures(ok);

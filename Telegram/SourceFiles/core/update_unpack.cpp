@@ -17,8 +17,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QSet>
 #include <QtCore/QStringList>
 
-#include <cstring>
-#include <memory>
 
 #ifndef TDESKTOP_DISABLE_AUTOUPDATE
 #if defined Q_OS_WIN && !defined TDESKTOP_USE_PACKAGED
@@ -115,7 +113,7 @@ struct LzmaDeleter {
 // WHY: Callers authenticate bytes before this parser reads the payload:
 // [lzma props on Windows,] original size, compressed bytes.
 std::optional<QByteArray> DecompressAuthenticatedUpdatePayload(
-		const QByteArray &payload,
+		std::span<const char> payload,
 		QString *error) {
 #ifndef TDESKTOP_DISABLE_AUTOUPDATE
 #if defined Q_OS_WIN && !defined TDESKTOP_USE_PACKAGED
@@ -128,7 +126,7 @@ std::optional<QByteArray> DecompressAuthenticatedUpdatePayload(
 		SetError(error, "Bad compressed payload size.");
 		return std::nullopt;
 	}
-	const auto data = payload.constData();
+	const auto data = payload.data();
 	const auto compressedSize = size_t(payload.size() - kHeaderSize);
 	auto originalSize = qint32(0);
 	memcpy(&originalSize, data + kPropsSize, sizeof(originalSize));
@@ -180,10 +178,20 @@ std::optional<QByteArray> DecompressAuthenticatedUpdatePayload(
 #endif // TDESKTOP_DISABLE_AUTOUPDATE
 }
 
+std::optional<QByteArray> DecompressAuthenticatedUpdatePayload(
+		const QByteArray &payload,
+		QString *error) {
+	return DecompressAuthenticatedUpdatePayload(
+		std::span<const char>(payload.constData(), size_t(payload.size())),
+		error);
+}
+
 std::optional<QByteArray> DecompressUpdatePayload(
 		const VerifiedUpdate &verified,
 		QString *error) {
-	return DecompressAuthenticatedUpdatePayload(verified.envelope.payload, error);
+	return DecompressAuthenticatedUpdatePayload(
+		verified.envelope.payload(),
+		error);
 }
 
 namespace {

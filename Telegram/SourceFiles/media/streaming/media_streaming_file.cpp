@@ -13,7 +13,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/streaming/media_streaming_debug.h"
 #include "media/streaming/media_streaming_diagnostics.h"
 #include "media/streaming/media_streaming_file_delegate.h"
-#include "media/streaming/media_streaming_loader.h"
 #include "media/streaming/media_streaming_mp4_seek.h"
 #include "media/streaming/media_streaming_startup.h"
 

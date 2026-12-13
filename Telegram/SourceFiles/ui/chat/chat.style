@@ -507,6 +507,7 @@ historyMessageFoldButtonSize: 24px;
 historyMessageFoldInlineButtonSize: 14px;
 historyMessageFoldButtonSkip: 6px;
 historyMessageFoldChevronSize: 5px;
+historyMessageMenuVerticalSkip: 9px;
 historyFastShareBottom: 5px;
 historyFastCloseSize: 30px;
 historyFastTranscribeLockPos: point(18px, 13px);

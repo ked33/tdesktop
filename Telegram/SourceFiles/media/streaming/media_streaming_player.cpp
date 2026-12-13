@@ -14,7 +14,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/streaming/media_streaming_debug.h"
 #include "media/streaming/media_streaming_diagnostics.h"
 #include "media/streaming/media_streaming_file.h"
-#include "media/streaming/media_streaming_loader.h"
 #include "media/streaming/media_streaming_startup.h"
 #include "media/streaming/media_streaming_video_track.h"
 #include "media/media_common.h"
@@ -214,7 +213,11 @@ void Player::trackReceivedTill(
 	} else if (state.duration != kTimeUnknown) {
 		if (state.receivedTill < position) {
 			state.receivedTill = position;
+			const auto guard = base::make_weak(&_sessionGuard);
 			trackSendReceivedTill(track, state);
+			if (!guard) {
+				return;
+			}
 		}
 	} else {
 		state.receivedTill = position;
@@ -245,7 +248,8 @@ void Player::trackPlayedTill(
 			: position;
 		_updates.fire({ PlaybackUpdate<Track>{ value } });
 	}
-	if (_pauseReading
+	if (guard
+		&& _pauseReading
 		&& (!bothReceivedEnough(loadInAdvanceFor()) || receivedTillEnd())) {
 		_pauseReading = false;
 		_file->wake();
@@ -279,8 +283,11 @@ void Player::trackSendReceivedTill(
 void Player::audioReceivedTill(crl::time position) {
 	Expects(_audio != nullptr);
 
+	const auto guard = base::make_weak(&_sessionGuard);
 	trackReceivedTill(*_audio, _information.audio.state, position);
-	checkResumeFromWaitingForData();
+	if (guard) {
+		checkResumeFromWaitingForData();
+	}
 }
 
 void Player::audioPlayedTill(crl::time position) {
@@ -293,8 +300,11 @@ void Player::audioPlayedTill(crl::time position) {
 void Player::videoReceivedTill(crl::time position) {
 	Expects(_video != nullptr);
 
+	const auto guard = base::make_weak(&_sessionGuard);
 	trackReceivedTill(*_video, _information.video.state, position);
-	checkResumeFromWaitingForData();
+	if (guard) {
+		checkResumeFromWaitingForData();
+	}
 }
 
 void Player::videoPlayedTill(crl::time position) {
@@ -373,7 +383,7 @@ bool Player::fileReady(
 			_audioId = AudioMsgId::ForVideo();
 		}
 		_audio = std::make_unique<AudioTrack>(
-			_options,
+			_launchOptions,
 			std::move(audio),
 			_audioId,
 			ready,
@@ -387,8 +397,8 @@ bool Player::fileReady(
 		_audioId = AudioMsgId();
 	}
 	if (video.codec) {
-		auto videoOptions = _options;
-		videoOptions.loop = _options.loop && !stepping;
+		auto videoOptions = _launchOptions;
+		videoOptions.loop = _launchOptions.loop && !stepping;
 		_video = std::make_unique<VideoTrack>(
 			videoOptions,
 			std::move(video),
@@ -688,9 +698,11 @@ void Player::provideStartInformation() {
 			finishSeekTiming(SeekOutcome::Ready);
 		}
 
-		if (_audio && _audioFinished) {
-			// Audio was stopped before it was ready.
-			_audio->stop();
+		if (!EqualSpeeds(_options.speed, _launchOptions.speed)) {
+			setTracksSpeed(_options.speed);
+		}
+		if (_audio && _options.volume != _launchOptions.volume) {
+			_audio->setVolume(_options.volume);
 		}
 
 		// Don't keep the reference to the video cover.
@@ -849,6 +861,12 @@ bool Player::trySoftSeek(
 		_file->notifySmartStreamingSeek();
 		_file->setSmartStreamingBufferPressure(false);
 
+		if (_stage != Stage::Initializing) {
+			const auto known = computeTotalDuration();
+			if (known > 0 && known != kDurationUnavailable) {
+				_lastKnownDuration = known;
+			}
+		}
 		savePreviousReceivedTill(options, previousReceivedTill);
 		_options = options;
 		if (!Media::Audio::SupportsSpeedControl()) {
@@ -932,6 +950,7 @@ void Player::applySoftSeekTrackBarrier(uint64_t generation) {
 		const auto header = _information.headerSize;
 		_information = Information();
 		_information.headerSize = header;
+		_launchOptions = _options;
 		_softSeekInPlace = false;
 	}
 	_file->releaseSoftSeekTrackBarrier(generation);
@@ -958,6 +977,10 @@ bool Player::tryJoinSoftSeek(
 			"detach failed, using hard path position=%1.")
 			.arg(qlonglong(options.position)));
 		return false;
+	}
+	const auto known = computeTotalDuration();
+	if (known > 0 && known != kDurationUnavailable) {
+		_lastKnownDuration = known;
 	}
 	beginSeekTiming(
 		trackGeneration,
@@ -992,6 +1015,7 @@ bool Player::tryJoinSoftSeek(
 	if (!Media::Audio::SupportsSpeedControl()) {
 		_options.speed = 1.;
 	}
+	_launchOptions = _options;
 	_stage = Stage::Initializing;
 	updateSmartStreamingPlaybackRate();
 	VIDEO_PLAYBACK_DEBUG_LOG(("Video Playback: Player join soft seek "
@@ -1024,7 +1048,10 @@ void Player::play(const PlaybackOptions &options) {
 	// Looping video with audio is not supported for now.
 	Expects(!options.loop || (options.mode != Mode::Both));
 
-	const auto previous = getCurrentReceivedTill(computeTotalDuration());
+	const auto duration = (_stage == Stage::Initializing)
+		? kTimeUnknown
+		: computeTotalDuration();
+	const auto previous = getCurrentReceivedTill(duration);
 	const auto seekStarted = crl::now();
 	const auto notifySeek = (_stage != Stage::Uninitialized)
 		&& options.seekable
@@ -1050,6 +1077,10 @@ void Player::play(const PlaybackOptions &options) {
 	}
 	_lastFailure = std::nullopt;
 
+	const auto known = computeTotalDuration();
+	if (known > 0 && known != kDurationUnavailable) {
+		_lastKnownDuration = known;
+	}
 	savePreviousReceivedTill(options, previous);
 	_options = options;
 	if (!Media::Audio::SupportsSpeedControl()) {
@@ -1058,6 +1089,7 @@ void Player::play(const PlaybackOptions &options) {
 	if (!_options.seekable) {
 		_options.position = 0;
 	}
+	_launchOptions = _options;
 	_stage = Stage::Initializing;
 	updateSmartStreamingPlaybackRate();
 	VIDEO_PLAYBACK_DEBUG_LOG(("Video Playback: Player play mode=%1 position=%2 previousReceived=%3 durationOverride=%4 seekable=%5 sequential=%6 hwRequested=%7 hwUsed=%8 speed=%9 remote=%10 boost=%11 loadAhead=%12 waitBuffer=%13.")
@@ -1117,9 +1149,11 @@ crl::time Player::waitingForDataBuffer() const {
 
 void Player::updateSmartStreamingPlaybackRate() {
 	auto bytesPerSecond = 0;
-	const auto duration = (_totalDuration > 1
-		&& _totalDuration != kDurationUnavailable)
-		? _totalDuration
+	const auto total = (_stage == Stage::Initializing)
+		? _lastKnownDuration
+		: _totalDuration;
+	const auto duration = (total > 1 && total != kDurationUnavailable)
+		? total
 		: _options.durationOverride;
 	if (_remoteLoader
 		&& _stage != Stage::Uninitialized
@@ -1210,14 +1244,11 @@ void Player::stop() {
 }
 
 void Player::stopAudio() {
-	if (!_video) {
+	if (!ready() || !_video) {
 		stop();
 	} else if (_audio) {
 		_audioFinished = true;
-		if (_information.audio.state.duration != kTimeUnknown) {
-			// Audio is ready.
-			_audio->stop();
-		}
+		_audio->stop();
 	}
 }
 
@@ -1522,15 +1553,19 @@ void Player::setSpeed(float64 speed) {
 			_pausedByUser,
 			_pausedByWaitingForData);
 		updateSmartStreamingPlaybackRate();
-		if (active()) {
-			if (_audio) {
-				_audio->setSpeed(speed);
-			}
-			if (_video) {
-				_video->setSpeed(speed);
-			}
+		if (ready() && active()) {
+			setTracksSpeed(speed);
 			checkResumeFromWaitingForData();
 		}
+	}
+}
+
+void Player::setTracksSpeed(float64 speed) {
+	if (_audio) {
+		_audio->setSpeed(speed);
+	}
+	if (_video) {
+		_video->setSpeed(speed);
 	}
 }
 
@@ -1539,7 +1574,7 @@ void Player::setVolume(float64 volume) {
 
 	if (_options.volume != volume) {
 		_options.volume = volume;
-		if (active() && _audio) {
+		if (ready() && active() && _audio) {
 			_audio->setVolume(volume);
 		}
 	}
@@ -1548,7 +1583,7 @@ void Player::setVolume(float64 volume) {
 void Player::setWaitForMarkAsShown(bool wait) {
 	if (_options.waitForMarkAsShown != wait) {
 		_options.waitForMarkAsShown = wait;
-		if (_video) {
+		if (ready() && _video) {
 			_video->setWaitForMarkAsShown(wait);
 		}
 	}
@@ -1637,7 +1672,7 @@ QImage Player::currentFrameImage() const {
 }
 
 void Player::unregisterInstance(not_null<const Instance*> instance) {
-	if (_video) {
+	if (ready() && _video) {
 		_video->unregisterInstance(instance);
 	}
 }
@@ -1645,8 +1680,11 @@ void Player::unregisterInstance(not_null<const Instance*> instance) {
 Media::Player::TrackState Player::prepareLegacyState() const {
 	using namespace Media::Player;
 
+	const auto initializing = (_stage == Stage::Initializing);
 	auto result = Media::Player::TrackState();
-	result.id = _audioId.externalPlayId() ? _audioId : _options.audioId;
+	result.id = (!initializing && _audioId.externalPlayId())
+		? _audioId
+		: _options.audioId;
 	result.state = (_lastFailure == Error::OpenFailed
 		|| _lastFailure == Error::NotStreamable)
 		? State::StoppedAtStart
@@ -1662,7 +1700,7 @@ Media::Player::TrackState Player::prepareLegacyState() const {
 	result.position = std::max(
 		_information.audio.state.position,
 		_information.video.state.position);
-	result.length = computeTotalDuration();
+	result.length = initializing ? kTimeUnknown : computeTotalDuration();
 	if (result.position == kTimeUnknown) {
 		result.position = _options.position;
 	} else if (_options.loop && result.length > 0) {
@@ -1680,6 +1718,8 @@ Media::Player::TrackState Player::prepareLegacyState() const {
 		const auto duration = document ? document->duration() : 0;
 		if (duration > 0) {
 			result.length = duration;
+		} else if (initializing && _lastKnownDuration > 0) {
+			result.length = _lastKnownDuration;
 		} else {
 			result.length = std::max(
 				crl::time(result.position),

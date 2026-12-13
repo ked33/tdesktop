@@ -18,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <source_location>
 
+class QPainter;
 class History;
 class HistoryBlock;
 class HistoryTranslation;
@@ -327,6 +328,9 @@ public:
 
 	void clearLastKeyboard();
 	void setLastKeyboard(MsgId id, PeerId from);
+	void initLastKeyboard(
+		const std::vector<FullMsgId> &ids,
+		bool clearOnMiss = true);
 	void clearUnreadMentionsFor(MsgId topicRootId);
 	void clearUnreadReactionsFor(
 		MsgId topicRootId,
@@ -453,7 +457,7 @@ public:
 	const base::flat_set<QChar> &chatListFirstLetters() const override;
 	void chatListPreloadData() override;
 	void paintUserpic(
-		Painter &p,
+		QPainter &p,
 		Ui::PeerUserpicView &view,
 		const Dialogs::Ui::PaintContext &context) const override;
 
@@ -666,6 +670,10 @@ private:
 	void addEdgesToSharedMedia();
 
 	void addItemsToLists(const std::vector<not_null<HistoryItem*>> &items);
+	void applyLoadedReplyKeyboard(
+		not_null<HistoryItem*> item,
+		base::flat_set<not_null<PeerData*>> *markupSenders);
+	void reinitLastKeyboard();
 	bool clearUnreadOnClientSide() const;
 	bool skipUnreadUpdate() const;
 

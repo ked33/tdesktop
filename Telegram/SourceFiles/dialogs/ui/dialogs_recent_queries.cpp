@@ -60,7 +60,7 @@ void QueryRow::setKeyboardSelected(bool selected) {
 }
 
 void QueryRow::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	const auto over = isOver() || isDown();
 	if (_keyboardSelected) {
 		p.fillRect(rect(), st::dialogsBgActive);
@@ -243,7 +243,7 @@ void RecentQueries::setupHeader() {
 		label->moveToLeft(x, y, size.width());
 	}, raw->lifetime());
 	raw->paintRequest() | rpl::on_next([=](QRect clip) {
-		Painter(raw).fillRect(clip, st::searchedBarBg);
+		QPainter(raw).fillRect(clip, st::searchedBarBg);
 	}, raw->lifetime());
 }
 

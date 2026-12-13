@@ -16,7 +16,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "ui/text/text_utilities.h"
 #include "ui/toast/toast.h"
-#include "ui/toast/toast_widget.h"
 #include "ui/widgets/buttons.h"
 
 #include "styles/style_chat.h"

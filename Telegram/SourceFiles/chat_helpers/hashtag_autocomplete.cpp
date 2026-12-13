@@ -89,7 +89,7 @@ bool HashtagAutocomplete::Inner::deleteAt(QPoint position) const {
 }
 
 void HashtagAutocomplete::Inner::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 
 	const auto clip = e->rect();
 	const auto from = clip.top() / st::mentionHeight;
@@ -331,7 +331,7 @@ bool HashtagAutocomplete::eventFilter(QObject *obj, QEvent *e) {
 }
 
 void HashtagAutocomplete::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 
 	p.fillRect(rect(), st::filterInputActiveBg);
 	if (_source == Source::SearchHistory) {

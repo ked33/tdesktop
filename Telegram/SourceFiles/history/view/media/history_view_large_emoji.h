@@ -15,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtGui/QPixmap>
 
 class Image;
+class QPainter;
 
 namespace Stickers {
 struct LargeEmojiImage;
@@ -40,7 +41,7 @@ public:
 
 	QSize countOptimalSize() override;
 	void draw(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		const QRect &r) override;
 

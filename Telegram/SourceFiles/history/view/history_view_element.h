@@ -15,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <source_location>
 
+class QPainter;
 class History;
 class HistoryBlock;
 class HistoryItem;
@@ -178,6 +179,10 @@ public:
 	virtual Api::ReadMetricTag elementReadMetricTag(
 		not_null<HistoryItem*> item);
 
+	[[nodiscard]] virtual Fn<bool(QRect)> elementEmojiRepaint(
+		not_null<const Element*> view,
+		const QPainter &p) const;
+
 	virtual ~ElementDelegate() {
 	}
 
@@ -299,7 +304,7 @@ struct UnreadBar : RuntimeComponent<UnreadBar, Element> {
 	static int marginTop();
 
 	void paint(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		int y,
 		int w,
@@ -318,7 +323,7 @@ struct DateBadge : RuntimeComponent<DateBadge, Element> {
 
 	int height() const;
 	void paint(
-		Painter &p,
+		QPainter &p,
 		not_null<const Ui::ChatStyle*> st,
 		int y,
 		int w,
@@ -336,14 +341,14 @@ struct ForumThreadBar : RuntimeComponent<ForumThreadBar, Element> {
 
 	int height() const;
 	void paint(
-		Painter &p,
+		QPainter &p,
 		not_null<const Ui::ChatStyle*> st,
 		int y,
 		int w,
 		bool chatWide,
 		bool skipPatternLine) const;
 	static int PaintForGetWidth(
-		Painter &p,
+		QPainter &p,
 		not_null<const Ui::ChatStyle*> st,
 		not_null<Element*> itemView,
 		Ui::PeerUserpicView &userpicView,
@@ -358,7 +363,7 @@ struct ForumThreadBar : RuntimeComponent<ForumThreadBar, Element> {
 
 private:
 	static void Paint(
-		Painter &p,
+		QPainter &p,
 		not_null<const Ui::ChatStyle*> st,
 		not_null<Data::Thread*> thread,
 		const Ui::Text::String &text,
@@ -384,7 +389,7 @@ struct ServicePreMessage : RuntimeComponent<ServicePreMessage, Element> {
 	int resizeToWidth(int newWidth, ElementChatMode mode);
 
 	void paint(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		QRect g,
 		ElementChatMode mode) const;
@@ -468,6 +473,7 @@ public:
 		MediaOverriden           = 0x0800,
 		HeavyCustomEmoji         = 0x1000,
 		SummaryShown             = 0x2000,
+		UnavailableReasonShown   = 0x4000,
 	};
 	using Flags = base::flags<Flag>;
 	friend inline constexpr auto is_flag_type(Flag) { return true; }
@@ -581,14 +587,14 @@ public:
 	[[nodiscard]] bool isInOneBunchWithPrevious() const;
 	void refreshForumThreadBar(Element *previous, bool enabled);
 
-	virtual void draw(Painter &p, const PaintContext &context) const = 0;
+	virtual void draw(QPainter &p, PaintContext context) const = 0;
 	[[nodiscard]] virtual PointState pointState(QPoint point) const = 0;
 	[[nodiscard]] virtual TextState textState(
 		QPoint point,
 		StateRequest request) const = 0;
 	virtual void updatePressed(QPoint point) = 0;
 	virtual void drawInfo(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		int right,
 		int bottom,
@@ -685,7 +691,7 @@ public:
 	}
 	[[nodiscard]] virtual std::optional<QSize> rightActionSize() const;
 	virtual void drawRightAction(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		int left,
 		int top,
@@ -725,7 +731,7 @@ public:
 	void checkHeavyPart();
 
 	void paintCustomHighlight(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		int y,
 		int height,
@@ -748,17 +754,13 @@ public:
 	void nextInBlocksRemoved();
 
 	[[nodiscard]] virtual QRect effectIconGeometry() const;
+	[[nodiscard]] virtual QRect countGeometry() const = 0;
 	[[nodiscard]] virtual QRect innerGeometry() const = 0;
 	[[nodiscard]] virtual QPoint mediaTopLeft() const;
 
 	void customEmojiRepaint();
+	void prepareCustomEmojiPaint(const Ui::Text::String &text) const;
 	void prepareCustomEmojiPaint(
-		Painter &p,
-		const PaintContext &context,
-		const Ui::Text::String &text) const;
-	void prepareCustomEmojiPaint(
-		Painter &p,
-		const PaintContext &context,
 		const Reactions::InlineList &reactions) const;
 	void clearCustomEmojiRepaint() const;
 	void hideSpoilers();
@@ -819,11 +821,11 @@ public:
 
 protected:
 	void paintHighlight(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		int geometryHeight) const;
 	void paintSwipeReplyIcon(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		QRect g) const;
 
@@ -838,6 +840,9 @@ protected:
 	[[nodiscard]] int richPageWidthFor(int textWidth) const;
 	[[nodiscard]] int textHeightFor(int textWidth) const;
 	[[nodiscard]] int textRealWidth() const { return _textRealWidth; }
+	[[nodiscard]] bool unavailableReasonShown() const {
+		return (_flags & Flag::UnavailableReasonShown) && !_text.isNull();
+	}
 	void validateText();
 	void invalidateTextSizeCache();
 	void validateTextSkipBlock(bool has, int width, int height);

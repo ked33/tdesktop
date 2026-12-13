@@ -33,8 +33,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/path_shift_gradient.h"
 #include "ui/image/image.h"
 #include "ui/text/custom_emoji_instance.h"
-#include "ui/emoji_config.h"
-#include "ui/painter.h"
 #include "ui/power_saving.h"
 #include "ui/ui_utility.h"
 #include "window/window_session_controller.h"
@@ -42,6 +40,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
 #include "styles/style_menu_icons.h"
+
+#include <QtGui/QPainter>
 
 namespace HistoryView {
 namespace {
@@ -233,7 +233,11 @@ bool Sticker::readyToDrawAnimationFrame() {
 	}
 
 	ensureDataMediaCreated();
-	_dataMedia->checkStickerLarge();
+	if (_parent->context() == Context::MediaEditor) {
+		_dataMedia->automaticLoad(_data->stickerSetOrigin(), nullptr);
+	} else {
+		_dataMedia->checkStickerLarge();
+	}
 	const auto loaded = _dataMedia->loaded();
 	const auto waitingForPremium = hasPremiumEffect()
 		&& _dataMedia->videoThumbnailContent().isEmpty();
@@ -283,7 +287,7 @@ QSize Sticker::EmojiSize() {
 }
 
 void Sticker::draw(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		const QRect &r) {
 	if (!customEmojiPart()) {
@@ -304,7 +308,7 @@ void Sticker::draw(
 }
 
 void Sticker::paintSensitiveTag(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		const QRect &r) {
 	auto text = Ui::Text::String();
@@ -334,7 +338,14 @@ void Sticker::paintSensitiveTag(
 			outer.width(),
 			context.st->msgServiceFg()->c);
 	}
-	text.draw(p, real.x() + iconSkip, real.y(), width);
+	text.draw(
+		p,
+		{
+			.position = { real.x() + iconSkip, real.y() },
+			.availableWidth = width,
+			.palette = context.textPalette,
+			.paused = context.paused,
+		});
 }
 
 ClickHandlerPtr Sticker::link() {
@@ -361,7 +372,7 @@ void Sticker::stickerClearLoopPlayed() {
 }
 
 void Sticker::paintAnimationFrame(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		const QRect &r) {
 	const auto colored = _nextLastFrame
@@ -455,7 +466,7 @@ void Sticker::paintAnimationFrame(
 }
 
 bool Sticker::paintPixmap(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		const QRect &r) {
 	const auto pixmap = paintedPixmap(context);
@@ -484,7 +495,7 @@ bool Sticker::paintPixmap(
 }
 
 void Sticker::paintPath(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		const QRect &r) {
 	const auto pathGradient = _parent->delegate()->elementPathShiftGradient();
@@ -533,6 +544,8 @@ QPixmap Sticker::paintedPixmap(const PaintContext &context) const {
 		: _dataMedia->goodThumbnail();
 	const auto image = _sensitiveBlurred
 		? nullptr
+		: (_parent->context() == Context::MediaEditor)
+		? _dataMedia->getStickerLargeNow()
 		: _dataMedia->getStickerLarge();
 	const auto thumbnail = _dataMedia->thumbnail();
 	auto source = (Image*)nullptr;

@@ -112,6 +112,7 @@ public:
 	bool setFileName(const QString &filename); // set filename for loaders to cache
 	void permitLoadFromCloud();
 	void increaseLoadSize(int64 size, bool autoLoading);
+	void decodeImageInBackground();
 
 	virtual void setBackgroundAvatar();
 	void start();
@@ -148,6 +149,8 @@ protected:
 	virtual std::shared_ptr<Storage::DownloadTrace> createDownloadTrace();
 
 	void readImage() const;
+	void decodeImageAndFinish();
+	void notifyFinished();
 
 	bool checkForOpen();
 	bool tryLoadLocal();
@@ -180,6 +183,8 @@ protected:
 	QString _filename;
 	QFile _file;
 	bool _fileIsOpen = false;
+	bool _decodeImageInBackground = false;
+	mutable bool _imageRead = false;
 
 	LoadToCacheSetting _toCache;
 	LoadFromCloudSetting _fromCloud;

@@ -166,6 +166,7 @@ public:
 
 	[[nodiscard]] auto nonPremiumDelayedRequests() const
 		-> rpl::producer<std::pair<mtpRequestId, Storage::NonPremiumDelayInfo>>;
+	[[nodiscard]] rpl::producer<mtpRequestId> floodDelayedRequests() const;
 	[[nodiscard]] rpl::producer<TransferLimitInfo> transferLimits() const;
 	[[nodiscard]] rpl::producer<RequestRetryInfo> requestRetries() const;
 	[[nodiscard]] rpl::producer<RequestRetryInfo> requestErrors() const;

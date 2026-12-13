@@ -119,9 +119,9 @@ jobs:
             !${{ env.LibrariesPath }}\[qQ]t[_-]*\**\*.pdb
             !${{ env.LibrariesPath }}\[qQ]t[_-]*\**\*d.lib
             !${{ env.LibrariesPath }}\[qQ]t[_-]*\**\*d.prl
-          key: win64-qt-6.12.0-${{ env.QT_TOOLCHAIN_KEY }}-${{ env.CACHE_KEY }}
+          key: win64-qt-6.12.1-${{ env.QT_TOOLCHAIN_KEY }}-${{ env.CACHE_KEY }}
           restore-keys: |
-            win64-qt-6.12.0-${{ env.QT_TOOLCHAIN_KEY }}-
+            win64-qt-6.12.1-${{ env.QT_TOOLCHAIN_KEY }}-
 
       - name: Set up sccache
         id: sccache

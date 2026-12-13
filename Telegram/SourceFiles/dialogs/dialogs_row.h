@@ -15,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/unread_badge.h"
 #include "ui/userpic_view.h"
 
+class QPainter;
 class History;
 class HistoryItem;
 
@@ -49,7 +50,7 @@ public:
 	virtual void releaseIdleMemory();
 
 	virtual void paintUserpic(
-		Painter &p,
+		QPainter &p,
 		not_null<Entry*> entry,
 		PeerData *peer,
 		Ui::VideoUserpic *videoUserpic,
@@ -115,7 +116,7 @@ public:
 		bool insideCommunity = false,
 		bool hidden = false) const;
 	void paintUserpic(
-		Painter &p,
+		QPainter &p,
 		not_null<Entry*> entry,
 		PeerData *peer,
 		Ui::VideoUserpic *videoUserpic,

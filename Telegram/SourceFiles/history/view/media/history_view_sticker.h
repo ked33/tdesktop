@@ -14,6 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtGui/QPixmap>
 
 class Image;
+class QPainter;
 
 namespace Main {
 class Session;
@@ -49,7 +50,7 @@ public:
 	void initSize(int customSize = 0);
 	QSize countOptimalSize() override;
 	void draw(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		const QRect &r) override;
 	ClickHandlerPtr link() override;
@@ -108,15 +109,18 @@ private:
 	[[nodiscard]] bool emojiSticker() const;
 	[[nodiscard]] bool webpagePart() const;
 	void paintAnimationFrame(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		const QRect &r);
-	bool paintPixmap(Painter &p, const PaintContext &context, const QRect &r);
-	void paintPath(Painter &p, const PaintContext &context, const QRect &r);
+	bool paintPixmap(
+		QPainter &p,
+		const PaintContext &context,
+		const QRect &r);
+	void paintPath(QPainter &p, const PaintContext &context, const QRect &r);
 	[[nodiscard]] QPixmap paintedPixmap(const PaintContext &context) const;
 	[[nodiscard]] bool mirrorHorizontal() const;
 	void paintSensitiveTag(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		const QRect &r);
 

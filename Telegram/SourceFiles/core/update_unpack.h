@@ -11,10 +11,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QString>
 
 #include <optional>
+#include <span>
 
 namespace Core::Updates {
 
 struct VerifiedUpdate;
+
+[[nodiscard]] std::optional<QByteArray> DecompressAuthenticatedUpdatePayload(
+	std::span<const char> payload,
+	QString *error = nullptr);
 
 [[nodiscard]] std::optional<QByteArray> DecompressAuthenticatedUpdatePayload(
 	const QByteArray &payload,

@@ -93,19 +93,22 @@ ElementHighlighter::Highlight ElementHighlighter::computeHighlight(
 		const auto leaderId = leader->fullId();
 		const auto i = ranges::find(group->items, item);
 		if (i != end(group->items)) {
-			const auto wholeItem = quote.highlight.empty();
+			const auto index = int(i - begin(group->items));
+			const auto wholeItem = quote.highlight.empty()
+				|| (item != leader
+					&& !item->computeUnavailableReason().isEmpty());
 			const auto leaderView = wholeItem ? nullptr : _viewForItem(leader);
 			auto part = leaderView
 				? leaderView->selectionFromQuote(quote)
 				: TextSelection();
 			if (part.empty() && (wholeItem || searchQuery)) {
-				part = AddGroupItemSelection({}, int(i - begin(group->items)));
+				part = AddGroupItemSelection({}, index);
 			}
 			return {
 				leaderId,
 				part,
-				quote.highlight.todoItemId,
-				quote.highlight.pollOption,
+				wholeItem ? 0 : quote.highlight.todoItemId,
+				wholeItem ? QByteArray() : quote.highlight.pollOption,
 				searchQuery,
 			};
 		}
@@ -168,6 +171,7 @@ void ElementHighlighter::highlight(Highlight data) {
 				}
 			}
 			_highlighted = data;
+			_highlighting = true;
 			_animation.start((!data.part.empty()
 					|| data.todoListId
 					|| !data.pollOption.isEmpty()
@@ -204,6 +208,7 @@ void ElementHighlighter::updateMessage() {
 
 void ElementHighlighter::clear() {
 	_animation.cancel();
+	_highlighting = false;
 	_highlighted = {};
 	_lastHighlightedMessageId = FullMsgId();
 	_queue.clear();
@@ -254,6 +259,7 @@ void ElementHighlighter::AnimationManager::start(bool withTextPart) {
 		cancel();
 		_parent._lastHighlightedMessageId = base::take(
 			_parent._highlighted).itemId;
+		_parent._highlighting = false;
 		_parent.checkNextHighlight();
 	};
 	cancel();

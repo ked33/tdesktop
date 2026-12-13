@@ -97,7 +97,8 @@ public:
 		MTP::DcId dcId,
 		int index,
 		int amountAtRequestStart,
-		crl::time timeAtRequestStart);
+		crl::time timeAtRequestStart,
+		bool floodDelayed);
 	void checkSendNextAfterSuccess(MTP::DcId dcId);
 	[[nodiscard]] int chooseSessionIndex(MTP::DcId dcId) const;
 	[[nodiscard]] bool sessionHasCapacity(MTP::DcId dcId, int index) const;
@@ -372,6 +373,7 @@ private:
 		bool readRetrySuppressed = false;
 		bool previewCounted = false;
 		crl::time referenceAt = 0;
+		bool floodDelayed = false;
 
 		inline bool operator<(const RequestData &other) const {
 			return offset < other.offset;
@@ -460,7 +462,7 @@ private:
 
 	void updateDownloadTrace();
 	void recordReceivedPart(int64 size);
-	void subscribeToTransferLimits();
+	void subscribeToDelays();
 	void handleRequestRetry(const MTP::RequestRetryInfo &info);
 	void failBackgroundAvatar(crl::time retryAt);
 	void releaseBackgroundAvatar();
@@ -497,7 +499,7 @@ private:
 	base::flat_map<RequestData, QByteArray> _cdnUncheckedParts;
 	mtpRequestId _cdnHashesRequestId = 0;
 
-	rpl::lifetime _transferLimitSubscription;
+	rpl::lifetime _delaysLifetime;
 
 };
 

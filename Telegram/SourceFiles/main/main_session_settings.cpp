@@ -7,7 +7,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "main/main_session_settings.h"
 
-#include "boxes/send_files_box.h"
 #include "chat_helpers/spellchecker_locale_ids.h"
 #include "chat_helpers/tabbed_selector.h"
 #include "core/application.h"
@@ -103,6 +102,7 @@ QByteArray SessionSettings::serialize() const {
 		size += sizeof(quint64) + Serialize::stringSize(id.emoji());
 	}
 	size += sizeof(qint32); // _stashHintShowsCount
+	size += sizeof(qint32);
 	size += sizeof(qint32);
 	for (const auto &auth : _unreviewed) {
 		if (auth.botId) {
@@ -225,6 +225,7 @@ QByteArray SessionSettings::serialize() const {
 					<< auth.botName;
 			}
 		}
+		stream << qint32(accountNotificationsMuted());
 	}
 
 	Ensures(result.size() == size);
@@ -817,6 +818,10 @@ void SessionSettings::addFromSerialized(
 			}
 		}
 	}
+	auto accountNotificationsMuted = qint32();
+	if (!stream.atEnd()) {
+		stream >> accountNotificationsMuted;
+	}
 	if (stream.status() != QDataStream::Ok) {
 		LOG(("App Error: "
 			"Bad data for SessionSettings::addFromSerialized()"));
@@ -883,6 +888,7 @@ void SessionSettings::addFromSerialized(
 	_disableSharingBoxShowsCount = disableSharingBoxShowsCount;
 	_phoneNumberHidden = (phoneNumberHidden == 1);
 	_extraFavoriteReactions = std::move(extraFavoriteReactions);
+	_accountNotificationsMuted = (accountNotificationsMuted == 1);
 	_stashHintShowsCount = stashHintShowsCount;
 
 	if (version < 2) {
@@ -1195,6 +1201,7 @@ void SessionSettings::visitBackup(Storage::SettingsBackup::Archive &a) {
 	a.field("supportAllSilent", _supportAllSilent);
 	a.field("supportAllSearchResults", _supportAllSearchResults);
 	a.field("phoneNumberHidden", _phoneNumberHidden);
+	a.field("accountNotificationsMuted", _accountNotificationsMuted);
 	a.bounded("supportSwitch", _supportSwitch, 0, 2);
 	a.bounded("supportChatsTimeSlice", _supportChatsTimeSlice, 0, 31536000);
 	for (auto source = 0; source != Data::AutoDownload::kSourcesCount;

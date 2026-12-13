@@ -17,5 +17,5 @@ void ArchiveHintBox(
 
 QString telegramFaqLink();
 // The full form ends with the git commit hash; the short one omits it.
-QString currentVersionText();
+QString currentVersionText(bool withArchitecture = true);
 QString currentVersionShortText();

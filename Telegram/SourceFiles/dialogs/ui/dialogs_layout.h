@@ -112,12 +112,12 @@ void PaintPornUserpicBadge(
 class RowPainter {
 public:
 	static void Paint(
-		Painter &p,
+		QPainter &p,
 		not_null<const Row*> row,
 		VideoUserpic *videoUserpic,
 		const PaintContext &context);
 	static void Paint(
-		Painter &p,
+		QPainter &p,
 		not_null<const FakeRow*> row,
 		const PaintContext &context);
 	static QRect SendActionAnimationRect(
@@ -126,12 +126,13 @@ public:
 		QRect rect,
 		int fullWidth,
 		bool textUpdated);
+
 };
 
 [[nodiscard]] int CollapsedRowTextBaseline();
 
 void PaintCollapsedRow(
-	Painter &p,
+	QPainter &p,
 	const BasicRow &row,
 	Data::Folder *folder,
 	const QString &text,

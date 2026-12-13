@@ -12,6 +12,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/media/history_view_media.h"
 #include "ui/text/text.h"
 
+class QPainter;
+
 namespace Data {
 class Media;
 } // namespace Data
@@ -36,10 +38,10 @@ public:
 	bool hideMessageText() const override;
 
 	void drawHighlight(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		int top) const override;
-	void draw(Painter &p, const PaintContext &context) const override;
+	void draw(QPainter &p, const PaintContext &context) const override;
 	PointState pointState(QPoint point) const override;
 	TextState textState(
 		QPoint point,
@@ -122,12 +124,14 @@ private:
 	struct Part {
 		Part(
 			not_null<Element*> parent,
-			not_null<Data::Media*> media);
+			not_null<Data::Media*> media,
+			int groupIndex);
 
 		not_null<HistoryItem*> item;
 		std::unique_ptr<Media> content;
 
 		RectParts sides = RectPart::None;
+		int groupIndex = 0;
 		QRect initialGeometry;
 		QRect geometry;
 		mutable uint64 cacheKey = 0;
@@ -144,18 +148,14 @@ private:
 
 	[[nodiscard]] static Mode DetectMode(not_null<Data::Media*> media);
 
-	template <typename DataMediaRange>
-	bool applyGroup(const DataMediaRange &medias);
-
-	template <typename DataMediaRange>
-	bool validateGroupParts(const DataMediaRange &medias) const;
+	void appendPart(not_null<Data::Media*> media, int groupIndex);
 
 	QSize countOptimalSize() override;
 	QSize countCurrentSize(int newWidth) override;
 	void validateCaptionItems() const;
 	[[nodiscard]] bool captionsAbove() const;
 	[[nodiscard]] int layoutCaptions(int width, int mediaHeight);
-	void drawCaptions(Painter &p, const PaintContext &context) const;
+	void drawCaptions(QPainter &p, const PaintContext &context) const;
 	[[nodiscard]] const Caption *captionForSelection(
 		TextSelection selection) const;
 	[[nodiscard]] TextSelection captionSelection(

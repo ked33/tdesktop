@@ -20,8 +20,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "ui/chat/chat_style.h"
 #include "ui/text/text_isolated_emoji.h"
-#include "ui/painter.h"
 #include "ui/power_saving.h"
+
+#include <QtGui/QPainter>
 
 namespace HistoryView {
 namespace {
@@ -210,7 +211,7 @@ QSize CustomEmoji::countCurrentSize(int newWidth) {
 }
 
 void CustomEmoji::draw(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		const QRect &r) {
 	_parent->clearCustomEmojiRepaint();
@@ -237,7 +238,7 @@ void CustomEmoji::draw(
 }
 
 void CustomEmoji::paintElement(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		LargeCustomEmoji &element,
@@ -250,7 +251,7 @@ void CustomEmoji::paintElement(
 }
 
 void CustomEmoji::paintSticker(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		not_null<Sticker*> sticker,
@@ -259,7 +260,7 @@ void CustomEmoji::paintSticker(
 }
 
 void CustomEmoji::paintCustom(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		not_null<Ui::Text::CustomEmoji*> emoji,
