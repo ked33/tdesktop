@@ -40,6 +40,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "mainwindow.h"
 #include "media/clip/media_clip_reader.h"
+#include "media/view/media_view_open_common.h"
 #include "menu/menu_emoji_status.h"
 #include "menu/menu_send.h"
 #include "mtproto/sender.h"
@@ -68,6 +69,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/power_saving.h"
 #include "ui/rect.h"
 #include "ui/vertical_list.h"
+#include "window/window_controller.h"
 #include "window/window_session_controller.h"
 
 #include "styles/style_chat.h"
@@ -1703,7 +1705,17 @@ void StickerSetBox::Inner::mouseReleaseEvent(QMouseEvent *e) {
 	_previewTimer.cancel();
 	const auto index = stickerFromGlobalPos(e->globalPos());
 	if (setType() == Data::StickersType::Stickers) {
-		showPreviewAt(index, true);
+		if (const auto document = elementDocument(index)) {
+			if (const auto controller = _show->resolveWindow()) {
+				controller->window().openInMediaView(
+					Media::View::OpenRequest(
+						controller,
+						document,
+						nullptr,
+						MsgId(0),
+						PeerId(0)));
+			}
+		}
 	} else if (const auto document = elementDocument(index)) {
 		chosen(index, document, {});
 	}
