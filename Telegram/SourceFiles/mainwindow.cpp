@@ -10,8 +10,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_updates.h"
 #include "apiwrap.h"
 #include "base/options.h"
+#include "base/platform/base_platform_info.h"
 #include "boxes/connection_box.h"
 #include "core/application.h"
+#include "core/enhanced_settings.h"
 #include "core/sandbox.h"
 #include "data/data_document.h"
 #include "data/data_document_media.h"
@@ -45,6 +47,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <QtGui/QWindow>
 
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif // Q_OS_WIN
+
 namespace {
 
 // Code for testing languages is F7-F6-F7-F8
@@ -63,6 +69,34 @@ void FeedLangTestingKey(int key) {
 		Lang::CurrentCloudManager().switchToTestLanguage();
 	}
 }
+
+#ifdef Q_OS_WIN
+void SetWindowCaptionVisible(HWND window, bool visible) {
+	if (!window) {
+		return;
+	}
+	const auto style = GetWindowLongPtr(window, GWL_STYLE);
+	const auto updated = visible
+		? (style | WS_CAPTION)
+		: (style & ~LONG_PTR(WS_CAPTION));
+	if (updated == style) {
+		return;
+	}
+	SetWindowLongPtr(window, GWL_STYLE, updated);
+	SetWindowPos(
+		window,
+		nullptr,
+		0,
+		0,
+		0,
+		0,
+		SWP_FRAMECHANGED
+			| SWP_NOMOVE
+			| SWP_NOSIZE
+			| SWP_NOZORDER
+			| SWP_NOACTIVATE);
+}
+#endif // Q_OS_WIN
 
 base::options::toggle AutoScrollInactiveChat({
 	.id = kOptionAutoScrollInactiveChat,
@@ -103,8 +137,47 @@ MainWindow::MainWindow(not_null<Window::Controller*> controller)
 
 void MainWindow::initHook() {
 	Platform::MainWindow::initHook();
+#ifdef Q_OS_WIN
+	EnhancedSettings::HideMainWindowTitleBarChanges(
+	) | rpl::on_next([=](bool hidden) {
+		setTitleBarHidden(hidden);
+	}, lifetime());
+	Core::App().settings().nativeWindowFrameChanges(
+	) | rpl::on_next([=] {
+		if (_titleBarHidden) {
+			InvokeQueued(this, [=] {
+				setTitleBarHidden(true);
+			});
+		}
+	}, lifetime());
+	InvokeQueued(this, [=] {
+		setTitleBarHidden(
+			Platform::IsWindows10OrGreater()
+				&& EnhancedSettings::HideMainWindowTitleBarEnabled());
+	});
+#endif // Q_OS_WIN
 	QCoreApplication::instance()->installEventFilter(this);
 }
+
+#ifdef Q_OS_WIN
+void MainWindow::setTitleBarHidden(bool hidden) {
+	if (!Platform::IsWindows10OrGreater()) {
+		return;
+	}
+	if (hidden) {
+		setNativeFrame(false);
+		clearTitleShadow();
+		SetWindowCaptionVisible(psHwnd(), false);
+		if (const auto title = titleWidget()) {
+			title->hide();
+		}
+	} else {
+		SetWindowCaptionVisible(psHwnd(), true);
+		refreshTitleWidget();
+	}
+	_titleBarHidden = hidden;
+}
+#endif // Q_OS_WIN
 
 void MainWindow::applyInitialWorkMode() {
 	const auto workMode = Core::App().settings().workMode();
@@ -651,7 +724,34 @@ void MainWindow::setInnerFocus() {
 
 bool MainWindow::eventFilter(QObject *object, QEvent *e) {
 	switch (e->type()) {
+	case QEvent::ShortcutOverride: {
+#ifdef Q_OS_WIN
+		const auto event = static_cast<QKeyEvent*>(e);
+		if (Platform::IsWindows10OrGreater()
+			&& EnhancedSettings::HideMainWindowTitleBarEnabled()
+			&& isActiveWindow()
+			&& event->key() == Qt::Key_F11
+			&& event->modifiers() == Qt::NoModifier) {
+			e->accept();
+			return true;
+		}
+#endif // Q_OS_WIN
+	} break;
+
 	case QEvent::KeyPress: {
+#ifdef Q_OS_WIN
+		const auto event = static_cast<QKeyEvent*>(e);
+		if (Platform::IsWindows10OrGreater()
+			&& EnhancedSettings::HideMainWindowTitleBarEnabled()
+			&& isActiveWindow()
+			&& event->key() == Qt::Key_F11
+			&& event->modifiers() == Qt::NoModifier
+			&& !event->isAutoRepeat()) {
+			setTitleBarHidden(!_titleBarHidden);
+			e->accept();
+			return true;
+		}
+#endif // Q_OS_WIN
 		if (Logs::DebugEnabled()
 			&& object == windowHandle()) {
 			const auto key = static_cast<QKeyEvent*>(e)->key();

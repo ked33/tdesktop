@@ -130,6 +130,10 @@ protected:
 	void initHook() override;
 	void clearWidgetsHook() override;
 private:
+#ifdef Q_OS_WIN
+	void setTitleBarHidden(bool hidden);
+#endif // Q_OS_WIN
+
 	[[nodiscard]] bool contentShown() const;
 
 	void applyInitialWorkMode();
@@ -151,6 +155,10 @@ private:
 	object_ptr<Window::MediaPreviewWidget> _mediaPreview = { nullptr };
 
 	object_ptr<Window::Theme::WarningWidget> _testingThemeWarning = { nullptr };
+
+#ifdef Q_OS_WIN
+	bool _titleBarHidden = false;
+#endif // Q_OS_WIN
 
 };
 

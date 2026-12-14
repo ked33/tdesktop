@@ -732,6 +732,10 @@ void MainWindow::refreshTitleWidget() {
 	}
 }
 
+void MainWindow::clearTitleShadow() {
+	_titleShadow.destroy();
+}
+
 void MainWindow::setupCanaryTitleLabel() {
 	const auto title = titleWidget();
 	if (!title) {

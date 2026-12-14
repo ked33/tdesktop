@@ -5,6 +5,7 @@ For license and copyright information please follow this link:
 https://github.com/TDesktop-x64/tdesktop/blob/dev/LEGAL
 */
 #include <base/timer_rpl.h>
+#include <base/platform/base_platform_info.h>
 #include <ui/toast/toast.h>
 #include <mainwindow.h>
 #include <QJsonArray>
@@ -134,6 +135,29 @@ namespace Settings {
 		AddDividerText(
 			container,
 			tr::lng_settings_multiple_chat_windows_about());
+
+#ifdef Q_OS_WIN
+		if (Platform::IsWindows10OrGreater()) {
+			trackSearch(
+				AddButtonWithIcon(
+					container,
+					tr::lng_settings_hide_main_window_titlebar(),
+					st::settingsButtonNoIcon),
+				u"enhanced/hide_main_window_titlebar"_q
+			)->toggleOn(
+				rpl::single(
+					EnhancedSettings::HideMainWindowTitleBarEnabled())
+					| rpl::then(
+						EnhancedSettings::HideMainWindowTitleBarChanges())
+			)->toggledChanges(
+			) | rpl::on_next([](bool enabled) {
+				EnhancedSettings::SetHideMainWindowTitleBarEnabled(enabled);
+			}, container->lifetime());
+			AddDividerText(
+				container,
+				tr::lng_settings_hide_main_window_titlebar_about());
+		}
+#endif // Q_OS_WIN
 
 		auto hideBtn = trackSearch(
 			AddButtonWithIcon(
@@ -2307,6 +2331,15 @@ namespace Settings {
 			tr::lng_settings_multiple_chat_windows(tr::now),
 			EnhancedSettings::MultipleChatWindows(),
 			{ tr::lng_settings_multiple_chat_windows_about(tr::now) });
+#ifdef Q_OS_WIN
+		if (Platform::IsWindows10OrGreater()) {
+			addToggle(
+				u"enhanced/hide_main_window_titlebar"_q,
+				tr::lng_settings_hide_main_window_titlebar(tr::now),
+				EnhancedSettings::HideMainWindowTitleBarEnabled(),
+				{ tr::lng_settings_hide_main_window_titlebar_about(tr::now) });
+		}
+#endif // Q_OS_WIN
 		addBool(
 			"hide_all_chats",
 			tr::lng_settings_hide_all_chats(tr::now));

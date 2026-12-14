@@ -155,6 +155,9 @@ public:
 	}
 
 protected:
+	void refreshTitleWidget();
+	void clearTitleShadow();
+
 	virtual void setDialogTitle(const QString &text, Data::Thread *thread);
 
 	void handleStateChanged(Qt::WindowState state);
@@ -201,7 +204,6 @@ protected:
 	virtual QRect computeDesktopRect() const;
 
 private:
-	void refreshTitleWidget();
 	void setupCanaryTitleLabel();
 	[[nodiscard]] QString nativeTitleSuffix() const;
 	void updateMinimumSize();

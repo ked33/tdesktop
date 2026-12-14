@@ -102,6 +102,9 @@ namespace EnhancedSettings {
 	[[nodiscard]] rpl::producer<bool> SearchChineseKeywordsChanges();
 	void SetSearchChineseKeywordsEnabled(bool enabled);
 	[[nodiscard]] bool MultipleChatWindows();
+	[[nodiscard]] bool HideMainWindowTitleBarEnabled();
+	[[nodiscard]] rpl::producer<bool> HideMainWindowTitleBarChanges();
+	void SetHideMainWindowTitleBarEnabled(bool enabled);
 	[[nodiscard]] int SearchPornConcurrency();
 	[[nodiscard]] rpl::producer<int> SearchPornConcurrencyChanges();
 	void SetSearchPornConcurrency(int value);

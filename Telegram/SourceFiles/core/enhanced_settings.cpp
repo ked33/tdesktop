@@ -178,6 +178,11 @@ namespace EnhancedSettings {
 			return events;
 		}
 
+		rpl::event_stream<bool> &HideMainWindowTitleBarEvents() {
+			static auto events = rpl::event_stream<bool>();
+			return events;
+		}
+
 		rpl::event_stream<int> &RecentChatsLimitEvents() {
 			static auto events = rpl::event_stream<int>();
 			return events;
@@ -314,6 +319,7 @@ namespace EnhancedSettings {
 			ensureInt(u"media_viewer_default_mode"_q, 0);
 			ensureBool(qsl("label_channel_user"), true);
 			ensureBool(qsl("multiple_chat_windows"), true);
+			ensureBool(qsl("hide_main_window_titlebar"), false);
 			ensureBool(qsl("translate_to_tc"), false);
 			ensureString(qsl("translation_provider"), qsl("google"));
 			ensureBool(qsl("translation_keep_protected_format"), true);
@@ -580,6 +586,25 @@ namespace EnhancedSettings {
 		return gEnhancedOptions.value(
 			qsl("multiple_chat_windows"),
 			true).toBool();
+	}
+
+	bool HideMainWindowTitleBarEnabled() {
+		return gEnhancedOptions.value(
+			qsl("hide_main_window_titlebar"),
+			false).toBool();
+	}
+
+	rpl::producer<bool> HideMainWindowTitleBarChanges() {
+		return HideMainWindowTitleBarEvents().events();
+	}
+
+	void SetHideMainWindowTitleBarEnabled(bool enabled) {
+		if (HideMainWindowTitleBarEnabled() == enabled) {
+			return;
+		}
+		SetEnhancedValue(qsl("hide_main_window_titlebar"), enabled);
+		Write();
+		HideMainWindowTitleBarEvents().fire_copy(enabled);
 	}
 
 	rpl::producer<bool> SearchIncludePornChanges() {
@@ -1176,6 +1201,7 @@ namespace EnhancedSettings {
 		settings.insert(u"media_viewer_default_mode"_q, 0);
 		settings.insert(qsl("label_channel_user"), true);
 		settings.insert(qsl("multiple_chat_windows"), true);
+		settings.insert(qsl("hide_main_window_titlebar"), false);
 
 		auto document = QJsonDocument();
 		document.setObject(settings);
@@ -1413,6 +1439,9 @@ namespace EnhancedSettings {
 		settings.insert(
 			qsl("multiple_chat_windows"),
 			MultipleChatWindows());
+		settings.insert(
+			qsl("hide_main_window_titlebar"),
+			HideMainWindowTitleBarEnabled());
 		return settings;
 	}
 
@@ -1576,6 +1605,8 @@ namespace EnhancedSettings {
 		const auto mediaLogsBefore = MediaLoadDebugLogsEnabled();
 		const auto navigationLogsBefore = MediaNavigationDiagnosticLogsEnabled();
 		const auto recentChatsLimitBefore = RecentChatsLimit();
+		const auto hideMainWindowTitleBarBefore
+			= HideMainWindowTitleBarEnabled();
 		const auto requests = cNetRequestsCount();
 		const auto uploadSessions = cNetUploadSessionsCount();
 		const auto uploadInterval = cNetUploadRequestInterval();
@@ -1604,6 +1635,10 @@ namespace EnhancedSettings {
 		MessageFolding::Reload();
 		RecentChatsButtonEvents().fire_copy(
 			GetEnhancedBool("show_recent_chats_button"));
+		if (hideMainWindowTitleBarBefore != HideMainWindowTitleBarEnabled()) {
+			HideMainWindowTitleBarEvents().fire_copy(
+				HideMainWindowTitleBarEnabled());
+		}
 		MediaPreviewDownloadLimitsEvents().fire({});
 		if (searchBefore.includePorn != SearchIncludePorn()) {
 			SearchIncludePornEvents().fire_copy(SearchIncludePorn());
