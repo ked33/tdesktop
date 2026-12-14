@@ -611,6 +611,10 @@ private:
 	const style::FlatLabel &st,
 	uint64 setId);
 
+void AddSaveStickerAction(
+	not_null<Ui::PopupMenu*> menu,
+	not_null<DocumentData*> document);
+
 [[nodiscard]] base::unique_qptr<Ui::PopupMenu> FillStickerSetContextMenu(
 	not_null<QWidget*> parent,
 	std::shared_ptr<Show> show,

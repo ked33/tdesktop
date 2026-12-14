@@ -597,7 +597,7 @@ private:
 	not_null<Lottie::MultiPlayer*> getLottiePlayer();
 
 	void showPreview();
-	void showPreviewAt(QPoint globalPos);
+	void showPreviewAt(int index, bool locked = false);
 
 	void updateItems();
 	void repaintItems(crl::time now = 0);
@@ -1547,18 +1547,17 @@ void StickerSetBox::Inner::mouseMoveEvent(QMouseEvent *e) {
 		update();
 	}
 	if (_previewShown >= 0 && !_previewLocked) {
-		showPreviewAt(e->globalPos());
+		showPreviewAt(stickerFromGlobalPos(e->globalPos()));
 	}
 }
 
-void StickerSetBox::Inner::showPreviewAt(QPoint globalPos) {
-	const auto index = stickerFromGlobalPos(globalPos);
+void StickerSetBox::Inner::showPreviewAt(int index, bool locked) {
 	const auto document = elementDocument(index);
-	if (document && index != _previewShown) {
-		_previewShown = index;
-		_show->showMediaPreview(
+	if (document && index != _previewShown && _show->showMediaPreview(
 			Data::FileOriginStickerSet(_setId, _setAccessHash),
-			document);
+			document)) {
+		_previewShown = index;
+		_previewLocked = locked;
 	}
 }
 
@@ -1571,14 +1570,7 @@ void StickerSetBox::Inner::showPreviewForDocument(DocumentId documentId) {
 		return (element.document->id == documentId);
 	});
 	if (it != end(_elements)) {
-		const auto index = int(it - begin(_elements));
-		if (index != _previewShown) {
-			_previewShown = index;
-			_previewLocked = true;
-			_show->showMediaPreview(
-				Data::FileOriginStickerSet(_setId, _setAccessHash),
-				it->document);
-		}
+		showPreviewAt(int(it - begin(_elements)), true);
 	}
 }
 
@@ -1710,11 +1702,11 @@ void StickerSetBox::Inner::mouseReleaseEvent(QMouseEvent *e) {
 	}
 	_previewTimer.cancel();
 	const auto index = stickerFromGlobalPos(e->globalPos());
-	const auto document = elementDocument(index);
-	if (!document) {
-		return;
+	if (setType() == Data::StickersType::Stickers) {
+		showPreviewAt(index, true);
+	} else if (const auto document = elementDocument(index)) {
+		chosen(index, document, {});
 	}
-	chosen(index, document, {});
 }
 
 void StickerSetBox::Inner::chosen(
@@ -1808,6 +1800,9 @@ void StickerSetBox::Inner::contextMenuEvent(QContextMenuEvent *e) {
 			&st::menuIconPhoto)->setEnabled(
 				emoji || useBytes || useTgs || !frame.isNull());
 	}
+	if (setType() == Data::StickersType::Stickers) {
+		ChatHelpers::AddSaveStickerAction(_menu.get(), chosenDocument);
+	}
 	if (setType() == Data::StickersType::Emoji) {
 		EmojiStatusMenu::AddSetAsStatusAction(
 			Ui::Menu::CreateAddActionCallback(_menu.get()),
@@ -1845,6 +1840,10 @@ void StickerSetBox::Inner::contextMenuEvent(QContextMenuEvent *e) {
 		const auto send = crl::guard(this, [=](Api::SendOptions options) {
 			chosen(index, document, options);
 		});
+		_menu->addAction(
+			tr::lng_send_button(tr::now),
+			[=] { send(Api::SendOptions()); },
+			&st::menuIconSend);
 
 		// In case we're adding items after FillSendMenu we have
 		// to pass nullptr for showForEffect and attach selector later.
@@ -2084,7 +2083,7 @@ void StickerSetBox::Inner::startOverAnimation(
 
 void StickerSetBox::Inner::showPreview() {
 	_previewShown = -1;
-	showPreviewAt(QCursor::pos());
+	showPreviewAt(stickerFromGlobalPos(QCursor::pos()));
 }
 
 QPoint StickerSetBox::Inner::posFromIndex(int index) const {

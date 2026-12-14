@@ -10428,3 +10428,4 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 "lng_settings_update_manual_required" = "Install the update manually: this installation folder is protected.";
 "lng_jump_to_top" = "Jump to top";
+"lng_sticker_save_to" = "Save to...";

@@ -25,6 +25,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_cloud_file.h"
 #include "data/data_document.h"
 #include "data/data_document_media.h"
+#include "data/data_file_click_handler.h"
 #include "data/data_file_origin.h"
 #include "data/data_message_reactions.h"
 #include "data/data_peer_values.h"
@@ -58,6 +59,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_session_controller.h" // GifPauseReason.
 
 #include "styles/style_chat_helpers.h"
+#include "styles/style_menu_icons.h"
 #include "styles/style_window.h"
 
 #include <QtWidgets/QApplication>
@@ -3068,6 +3070,21 @@ void StickersListWidget::showStickerSetBox(
 	}
 }
 
+void AddSaveStickerAction(
+		not_null<Ui::PopupMenu*> menu,
+		not_null<DocumentData*> document) {
+	if (document->isNull() || document->forbidsFileSave()) {
+		return;
+	}
+	const auto save = crl::guard(&document->session(), [=] {
+		DocumentSaveClickHandler::Save(
+			document->stickerSetOrigin(),
+			document,
+			DocumentSaveClickHandler::Mode::ToNewFile);
+	});
+	menu->addAction(tr::lng_sticker_save_to(tr::now), save, &st::menuIconDownload);
+}
+
 base::unique_qptr<Ui::PopupMenu> StickersListWidget::fillContextMenu(
 		const SendMenu::Details &details) {
 	auto selected = _selected;
@@ -3135,6 +3152,9 @@ base::unique_qptr<Ui::PopupMenu> StickersListWidget::fillContextMenu(
 		toggleFavedSticker,
 		isFaved ? &icons->menuUnfave : &icons->menuFave);
 
+	if (_mode == Mode::Full) {
+		AddSaveStickerAction(menu.get(), document);
+	}
 	if (_features.openStickerSets) {
 		menu->addAction(tr::lng_context_pack_info(tr::now), [=, id = set.id] {
 			showStickerSetBox(document, id);
