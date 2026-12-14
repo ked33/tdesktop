@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_chat_participants.h"
 
 #include "apiwrap.h"
+#include "base/unixtime.h"
 #include "boxes/peers/add_participants_box.h" // ChatInviteForbidden
 #include "boxes/add_contact_box.h" // ShowAddParticipantsError
 #include "data/data_changes.h"
@@ -28,6 +29,7 @@ using Members = ChatParticipants::Members;
 
 constexpr auto kSmallDelayMs = crl::time(5);
 constexpr auto kNewsCheckDelay = crl::time(1000);
+constexpr auto kOnlineCountRefreshTimeout = TimeId(60);
 
 // 1 second wait before reload members in channel after adding.
 constexpr auto kReloadChannelMembersTimeout = 1000;
@@ -570,6 +572,45 @@ void ChatParticipants::requestCountDelayed(
 	_participantsCountRequestTimer.call(
 		kReloadChannelMembersTimeout,
 		[=] { channel->updateFullForced(); });
+}
+
+void ChatParticipants::requestOnlineCount(not_null<ChannelData*> channel) {
+	if (!channel->isMegagroup() || channel->membersCount() <= 0) {
+		return;
+	}
+	const auto now = base::unixtime::now();
+	auto &entry = _onlineCounts[channel];
+	if (entry.requestId
+		|| (entry.requestTime
+			&& (now >= entry.requestTime)
+			&& (now - entry.requestTime < kOnlineCountRefreshTimeout))) {
+		return;
+	}
+	entry.requestTime = now;
+	entry.requestId = _api.request(MTPmessages_GetOnlines(
+		channel->input()
+	)).done([=](const MTPChatOnlines &result) {
+		auto &state = _onlineCounts[channel];
+		state.requestId = 0;
+		const auto raw = int(result.data().vonlines().v);
+		const auto count = (raw > 0) ? raw : 0;
+		if (state.count != count) {
+			state.count = count;
+			_onlineCountUpdates.fire_copy(channel);
+		}
+	}).fail([=] {
+		_onlineCounts[channel].requestId = 0;
+	}).send();
+}
+
+int ChatParticipants::onlineCount(not_null<ChannelData*> channel) const {
+	const auto i = _onlineCounts.find(channel);
+	return (i != end(_onlineCounts)) ? i->second.count : 0;
+}
+
+auto ChatParticipants::onlineCountUpdates() const
+-> rpl::producer<not_null<ChannelData*>> {
+	return _onlineCountUpdates.events();
 }
 
 void ChatParticipants::add(

@@ -100,6 +100,10 @@ public:
 	void requestBots(not_null<ChannelData*> channel);
 	void requestAdmins(not_null<ChannelData*> channel);
 	void requestCountDelayed(not_null<ChannelData*> channel);
+	void requestOnlineCount(not_null<ChannelData*> channel);
+	[[nodiscard]] int onlineCount(not_null<ChannelData*> channel) const;
+	[[nodiscard]] auto onlineCountUpdates() const
+		-> rpl::producer<not_null<ChannelData*>>;
 
 	static Parsed Parse(
 		not_null<ChannelData*> channel,
@@ -169,6 +173,11 @@ private:
 		Peers peers;
 		mtpRequestId requestId = 0;
 	};
+	struct OnlineCount {
+		mtpRequestId requestId = 0;
+		TimeId requestTime = 0;
+		int count = 0;
+	};
 	struct SelfRequest {
 		mtpRequestId requestId = 0;
 		bool news = false;
@@ -191,6 +200,8 @@ private:
 	PeerRequests _participantsRequests;
 	PeerRequests _botsRequests;
 	PeerRequests _adminsRequests;
+	base::flat_map<not_null<ChannelData*>, OnlineCount> _onlineCounts;
+	rpl::event_stream<not_null<ChannelData*>> _onlineCountUpdates;
 	base::DelayedCallTimer _participantsCountRequestTimer;
 
 	struct {

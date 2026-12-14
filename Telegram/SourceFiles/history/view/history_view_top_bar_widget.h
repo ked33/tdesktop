@@ -330,12 +330,6 @@ private:
 
 	rpl::lifetime _backLifetime;
 
-	struct reqData {
-		int requestTime;
-		int memberCount;
-	};
-	QMap<QString, reqData> lastChatRequest;
-	mutable QMutex reqMutex;
 };
 
 } // namespace HistoryView

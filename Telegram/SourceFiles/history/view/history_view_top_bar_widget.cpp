@@ -344,6 +344,14 @@ TopBarWidget::TopBarWidget(
 		}
 	}, lifetime());
 
+	session().api().chatParticipants().onlineCountUpdates(
+	) | rpl::on_next([=](not_null<ChannelData*> channel) {
+		if ((channel.get() == _activeChat.key.peer())
+			&& !_activeChat.key.topic()) {
+			updateOnlineDisplay();
+		}
+	}, lifetime());
+
 	rpl::combine(
 		_controller->columns().thirdSectionInfoEnabledValue(),
 		_controller->columns().tabbedReplacedWithInfoValue()
@@ -2399,7 +2407,6 @@ void TopBarWidget::updateOnlineDisplay() {
 	QString text;
 	const auto now = base::unixtime::now();
 	bool titlePeerTextOnline = false;
-	bool delayUpdate = false;
 	if (const auto user = peer->asUser()) {
 		if (session().supportMode()
 			&& !session().supportHelper().infoCurrent(user).text.empty()) {
@@ -2452,31 +2459,38 @@ void TopBarWidget::updateOnlineDisplay() {
 		if (channel->isMegagroup()
 			&& channel->membersCount() > 0) {
 			if (GetEnhancedBool("hide_counter")) {
-				text = tr::lng_chat_status_members(tr::now, lt_count_decimal, channel->membersCount());
+				text = tr::lng_chat_status_members(
+					tr::now,
+					lt_count_decimal,
+					channel->membersCount());
 			} else {
-				QMutexLocker locker(&reqMutex);
-				if (!isTopic && lastChatRequest[QString::number(channel->id.value)].requestTime + 60 < now) { // Update every 60 seconds
-					delayUpdate = true;
-					_controller->session().api().request(MTPmessages_GetOnlines(
-							channel->input()
-					)).done([=](const MTPChatOnlines &result) {
-						const auto count = result.c_chatOnlines().vonlines().v;
-						lastChatRequest[QString::number(channel->id.value)].memberCount = count;
-						updateOnlineDisplayIn(crl::time(100)); // To slow down chat status update
-					}).fail([=](const MTP::Error &error) {
-						// if failed, then no any changes :)
-					}).send();
-					lastChatRequest[QString::number(channel->id.value)].requestTime = now;
+				auto &participants = session().api().chatParticipants();
+				if (!isTopic) {
+					participants.requestOnlineCount(channel);
 				}
-
-				if (channel->membersCount() > 0 && lastChatRequest[QString::number(channel->id.value)].memberCount > 0) {
-					const auto membersCount = tr::lng_chat_status_members(tr::now, lt_count_decimal, channel->membersCount());
-					const auto onlineCount = tr::lng_chat_status_online(tr::now, lt_count, lastChatRequest[QString::number(channel->id.value)].memberCount);
-					text = tr::lng_chat_status_members_online(tr::now, lt_members_count, membersCount, lt_online_count, onlineCount);
-				} else if (channel->membersCount() > 0) {
-					text = tr::lng_chat_status_members(tr::now, lt_count_decimal, channel->membersCount());
+				const auto online = isTopic
+					? 0
+					: participants.onlineCount(channel);
+				if (online > 0) {
+					const auto membersCount = tr::lng_chat_status_members(
+						tr::now,
+						lt_count_decimal,
+						channel->membersCount());
+					const auto onlineCount = tr::lng_chat_status_online(
+						tr::now,
+						lt_count,
+						online);
+					text = tr::lng_chat_status_members_online(
+						tr::now,
+						lt_members_count,
+						membersCount,
+						lt_online_count,
+						onlineCount);
 				} else {
-					text = tr::lng_group_status(tr::now);
+					text = tr::lng_chat_status_members(
+						tr::now,
+						lt_count_decimal,
+						channel->membersCount());
 				}
 			}
 		} else if (channel->membersCount() > 0) {
@@ -2488,7 +2502,7 @@ void TopBarWidget::updateOnlineDisplay() {
 			text = channel->isMegagroup() ? tr::lng_group_status(tr::now) : tr::lng_channel_status(tr::now);
 		}
 	}
-	if (_titlePeerText.toString() != text && !delayUpdate) {
+	if (_titlePeerText.toString() != text) {
 		_titlePeerText.setText(st::dialogsTextStyle, text);
 		_titlePeerTextOnline = titlePeerTextOnline;
 		updateMembersShowArea();
