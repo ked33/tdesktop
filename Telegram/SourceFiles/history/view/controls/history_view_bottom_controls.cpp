@@ -7,7 +7,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/controls/history_view_bottom_controls.h"
 
-#include "api/api_news_feed.h"
 #include "apiwrap.h"
 #include "boxes/star_gift_box.h"
 #include "chat_helpers/message_field.h"
@@ -105,12 +104,6 @@ void BottomControls::updateReportMessagesText(int selectedCount) {
 		: tr::lng_report_messages_none(tr::now, tr::upper));
 }
 
-void BottomControls::setChannelBarVisit(not_null<QWidget*> list) {
-	if (_joinChannel) {
-		_joinChannel->bindVisit(list);
-	}
-}
-
 void BottomControls::applyPeerUpdate(Data::PeerUpdate::Flags flags) {
 	using Flag = Data::PeerUpdate::Flag;
 	if (flags & Flag::IsBlocked) {
@@ -139,8 +132,8 @@ void BottomControls::updateControlsVisibility() {
 		&& !_joinGroup
 		&& !_openChatButton
 		&& !_aboutHiddenAuthor) {
-		recomputeContentHeight();
-		_isButtonActive = false;
+		recomputeContentHeight(false);
+		_replacesCompose = false;
 		return;
 	}
 	const auto toggle = [&](Ui::FlatButton *shown) {
@@ -163,7 +156,7 @@ void BottomControls::updateControlsVisibility() {
 		toggleOne(_unblock.get());
 		if (_discuss) {
 			const auto discuss = shown
-				&& (shown == _joinChannel.get() || shown == _muteUnmute.get())
+				&& shown == _joinChannel.get()
 				&& hasDiscussionGroup();
 			if (!discuss) {
 				_discuss->hide();
@@ -173,42 +166,33 @@ void BottomControls::updateControlsVisibility() {
 			}
 		}
 	};
-	const auto active = isButtonActive();
-	if (active) {
-		if (isReportMessages()) {
-			toggle(_reportMessages.get());
-		} else if (isBlocked()) {
-			toggle(_unblock.get());
-		} else if (isJoinChannel()) {
-			toggle(_joinChannel.get());
-		} else if (isJoinGroup()) {
-			toggle(_joinGroup.get());
-		} else if (isMuteUnmute()) {
-			toggle(_muteUnmute.get());
-		} else if (isBotStart()) {
-			toggle(_botStart.get());
-		} else {
-			toggle(nullptr);
-		}
-	} else {
-		toggle(nullptr);
-	}
-	_isButtonActive = active;
-	recomputeContentHeight();
+	const auto shown = activeButton();
+	toggle(shown);
+	_replacesCompose = shown
+		|| (_mode == BottomControlsMode::History && IsJoinedReadOnlyChannel(_peer));
+	recomputeContentHeight(shown != nullptr);
 	updateControlsGeometry();
 }
 
-bool BottomControls::isButtonActive() const {
-	if (_mode == BottomControlsMode::History) {
-		return isBlocked()
-			|| isJoinChannel()
-			|| isMuteUnmute()
-			|| isBotStart()
-			|| isReportMessages();
-	} else if (_mode == BottomControlsMode::Replies) {
-		return isJoinGroup();
-	}
-	return false;
+Ui::FlatButton *BottomControls::activeButton() const {
+	return isReportMessages()
+		? _reportMessages.get()
+		: isBlocked()
+		? _unblock.get()
+		: isJoinChannel()
+		? _joinChannel.get()
+		: isJoinGroup()
+		? _joinGroup.get()
+		: isMuteUnmute()
+		? _muteUnmute.get()
+		: isBotStart()
+		? _botStart.get()
+		: nullptr;
+}
+
+bool BottomControls::replacesCompose() const {
+	return activeButton()
+		|| (_mode == BottomControlsMode::History && IsJoinedReadOnlyChannel(_peer));
 }
 
 bool BottomControls::botStartShown() const {
@@ -231,8 +215,8 @@ int BottomControls::contentHeight() const {
 	return _contentHeight.current();
 }
 
-rpl::producer<bool> BottomControls::isButtonActiveValue() const {
-	return _isButtonActive.value();
+rpl::producer<bool> BottomControls::replacesComposeValue() const {
+	return _replacesCompose.value();
 }
 
 rpl::producer<int> BottomControls::contentHeightValue() const {
@@ -255,9 +239,9 @@ void BottomControls::setupButtons() {
 			st::historyComposeButton);
 		_joinChannel = std::make_unique<ChannelBarButton>(
 			this,
-			tr::lng_profile_join_channel(tr::now, tr::upper),
+			tr::lng_channel_add_to_chats(tr::now, tr::upper),
 			st::historyComposeButton);
-		_muteUnmute = std::make_unique<ChannelBarButton>(
+		_muteUnmute = std::make_unique<Ui::FlatButton>(
 			this,
 			tr::lng_channel_mute(tr::now, tr::upper),
 			st::historyComposeButton);
@@ -282,21 +266,10 @@ void BottomControls::setupButtons() {
 			_actionRequests.fire(BottomControlsAction::BotStart);
 		});
 		_joinChannel->setClickedCallback([=] {
-			const auto show = _controller->uiShow();
-			const auto join = _joinChannel.get();
-			if (!HandleChannelBarClick(join, join, _history, show)) {
-				_actionRequests.fire(BottomControlsAction::JoinChannel);
-			}
+			_actionRequests.fire(BottomControlsAction::JoinChannel);
 		});
 		_muteUnmute->setClickedCallback([=] {
-			const auto show = _controller->uiShow();
-			if (!HandleChannelBarClick(
-					_muteUnmute.get(),
-					_joinChannel.get(),
-					_history,
-					show)) {
-				_actionRequests.fire(BottomControlsAction::MuteUnmute);
-			}
+			_actionRequests.fire(BottomControlsAction::MuteUnmute);
 		});
 		_discuss->setClickedCallback([=] {
 			_actionRequests.fire(BottomControlsAction::Discuss);
@@ -328,20 +301,28 @@ void BottomControls::setupButtons() {
 
 void BottomControls::setupGiftToChannelButton() {
 	_giftToChannel = Ui::CreateChild<Ui::IconButton>(
-		_muteUnmute.get(),
+		_joinChannel.get(),
 		st::historyGiftToChannel);
 	_giftToChannel->setAccessibleName(tr::lng_gift_channel_title(tr::now));
 	_giftToChannel->setClickedCallback([=] {
 		Ui::ShowStarGiftBox(_controller, _peer);
 	});
-	setupOverlayIconButton(_giftToChannel, true, [=] {
+	rpl::merge(
+		_joinChannel->widthValue(),
+		_discuss->widthValue()
+	) | rpl::on_next([=] {
+		_giftToChannel->moveToRight(0, 0);
+	}, _giftToChannel->lifetime());
+	_discuss->shownValue() | rpl::on_next([=](bool discuss) {
+		_giftToChannel->setParent(discuss ? _discuss.get() : _joinChannel.get());
+		_giftToChannel->moveToRight(0, 0);
 		refreshGiftToChannelShown();
-	});
+	}, _giftToChannel->lifetime());
 }
 
 void BottomControls::setupDirectMessageButton() {
 	_directMessage = Ui::CreateChild<Ui::IconButton>(
-		_muteUnmute.get(),
+		_joinChannel.get(),
 		st::historyDirectMessage);
 	_directMessage->setAccessibleName(
 		tr::lng_profile_direct_messages(tr::now));
@@ -357,48 +338,9 @@ void BottomControls::setupDirectMessageButton() {
 			}
 		}
 	});
-	setupOverlayIconButton(_directMessage, false, [=] {
-		refreshDirectMessageShown();
-	});
-}
-
-void BottomControls::setupOverlayIconButton(
-		not_null<Ui::IconButton*> button,
-		bool alignRight,
-		Fn<void()> refresh) {
-	rpl::merge(
-		_muteUnmute->widthValue(),
-		_joinChannel->widthValue(),
-		_discuss->widthValue()
-	) | rpl::on_next([=] {
-		if (alignRight) {
-			button->moveToRight(0, 0);
-		} else {
-			button->moveToLeft(0, 0);
-		}
-	}, button->lifetime());
-	rpl::combine(
-		_muteUnmute->shownValue(),
-		_joinChannel->shownValue(),
-		_discuss->shownValue()
-	) | rpl::on_next([=](bool muteUnmute, bool joinChannel, bool discuss) {
-		const auto newParent = (alignRight && discuss)
-			? _discuss.get()
-			: (muteUnmute && !joinChannel)
-			? _muteUnmute.get()
-			: (joinChannel && !muteUnmute)
-			? _joinChannel.get()
-			: nullptr;
-		if (newParent) {
-			button->setParent(newParent);
-			if (alignRight) {
-				button->moveToRight(0, 0);
-			} else {
-				button->moveToLeft(0, 0);
-			}
-			refresh();
-		}
-	}, button->lifetime());
+	_joinChannel->widthValue() | rpl::on_next([=](int width) {
+		_directMessage->moveToLeft(0, 0, width);
+	}, _directMessage->lifetime());
 }
 
 void BottomControls::setupOpenChatButton() {
@@ -470,14 +412,6 @@ void BottomControls::setupPeerUpdates() {
 		refreshMuteUnmuteText();
 		updateControlsVisibility();
 	}, lifetime());
-	if (_peer->isBroadcast()) {
-		Api::NewsAvailableValue(
-			&_peer->session()
-		) | rpl::skip(1) | rpl::on_next([=] {
-			refreshJoinChannelText();
-			refreshMuteUnmuteText();
-		}, lifetime());
-	}
 }
 
 void BottomControls::refreshJoinChannelText() {
@@ -485,7 +419,7 @@ void BottomControls::refreshJoinChannelText() {
 		return;
 	}
 	if (const auto channel = _peer->asChannel()) {
-		UpdateJoinBarButton(_joinChannel.get(), channel);
+		_joinChannel->setChannel(channel);
 	}
 }
 
@@ -518,7 +452,9 @@ void BottomControls::refreshMuteUnmuteText() {
 	if (!_muteUnmute) {
 		return;
 	}
-	UpdateMuteBarButton(_muteUnmute.get(), _history);
+	_muteUnmute->setText(_history->muted()
+		? tr::lng_channel_unmute(tr::now, tr::upper)
+		: tr::lng_channel_mute(tr::now, tr::upper));
 }
 
 void BottomControls::refreshGiftToChannelShown() {
@@ -552,12 +488,12 @@ void BottomControls::refreshDirectMessageShown() {
 	}
 }
 
-void BottomControls::recomputeContentHeight() {
+void BottomControls::recomputeContentHeight(bool hasButton) {
 	const auto h = _openChatButton
 		? _openChatButton->height()
 		: _aboutHiddenAuthor
 		? st::historyUnblock.height
-		: isButtonActive()
+		: hasButton
 		? st::historyComposeButton.height
 		: 0;
 	resize(width(), h);
@@ -615,8 +551,7 @@ bool BottomControls::isMuteUnmute() const {
 	if (_mode != BottomControlsMode::History) {
 		return false;
 	}
-	return (_peer->isBroadcast() && !_peer->asChannel()->canPostMessages())
-		|| (_peer->isGigagroup() && !Data::CanSendAnything(_peer))
+	return (_peer->isGigagroup() && !Data::CanSendAnything(_peer))
 		|| _peer->isRepliesChat()
 		|| _peer->isVerifyCodes();
 }

@@ -56,6 +56,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_user.h"
 #include "history/admin_log/history_admin_log_section.h"
 #include "history/view/controls/history_view_bottom_controls.h"
+#include "history/view/controls/history_view_channel_bar.h"
 #include "history/view/controls/history_view_compose_controls.h"
 #include "history/view/controls/history_view_compose_search.h"
 #include "history/view/controls/history_view_compose_stash.h"
@@ -560,7 +561,6 @@ ChatWidget::ChatWidget(
 		this,
 		&controller->session(),
 		static_cast<ListDelegate*>(this)));
-	_bottom->setChannelBarVisit(_inner.data());
 	_inner->lower();
 	_topControls = std::make_unique<TopControls>(
 		this,
@@ -642,7 +642,7 @@ ChatWidget::ChatWidget(
 
 	_inner->editMessageRequested(
 	) | rpl::filter([=] {
-		return !_bottom->isButtonActive();
+		return !_bottom->replacesCompose();
 	}) | rpl::on_next([=](auto request) {
 		if (const auto item = session().data().message(request.itemId)) {
 			const auto media = item->media();
@@ -678,7 +678,7 @@ ChatWidget::ChatWidget(
 		const auto &to = request.to;
 		const auto still = _history->owner().message(to.messageId);
 		const auto allowInAnotherChat = still && still->allowsForward();
-		const auto bottomBarActive = _bottom->isButtonActive();
+		const auto bottomBarActive = _bottom->replacesCompose();
 		if (allowInAnotherChat
 			&& (bottomBarActive
 				|| !canSendReply
@@ -922,7 +922,7 @@ ChatWidget::ChatWidget(
 		updateControlsGeometry();
 	}, lifetime());
 
-	_bottom->isButtonActiveValue(
+	_bottom->replacesComposeValue(
 	) | rpl::skip(1) | rpl::on_next([=] {
 		updateControlsVisibility();
 	}, lifetime());
@@ -1253,7 +1253,7 @@ void ChatWidget::showMembersDropdown() {
 
 int ChatWidget::countMembersDropdownHeightMax() const {
 	auto result = height() - rect::m::sum::v(st::membersInnerDropdown.padding);
-	result -= (_bottom->contentHeight() > 0)
+	result -= (_bottom->replacesCompose() || _bottom->contentHeight() > 0)
 		? _bottom->contentHeight()
 		: _composeControls->heightCurrent();
 	accumulate_min(result, st::membersInnerHeightMax);
@@ -1637,7 +1637,7 @@ void ChatWidget::setupComposeControls() {
 			auto,
 			auto,
 			auto) {
-		if (_bottom->isButtonActive()) {
+		if (_bottom->replacesCompose()) {
 			return Controls::WriteRestriction();
 		}
 		if (info) {
@@ -1704,7 +1704,7 @@ void ChatWidget::setupComposeControls() {
 
 	_composeControls->height(
 	) | rpl::filter([=] {
-		return !_bottom->isButtonActive();
+		return !_bottom->replacesCompose();
 	}) | rpl::on_next([=] {
 		const auto wasMax = (_scroll->scrollTop() >= _scroll->scrollTopMax());
 		updateControlsGeometry();
@@ -1860,7 +1860,7 @@ void ChatWidget::setupComposeControls() {
 		_composeControls->scrollKeyEvents(),
 		_inner->scrollKeyEvents()
 	) | rpl::on_next([=](not_null<QKeyEvent*> e) {
-		if (!_bottom->isButtonActive()
+		if (!_bottom->replacesCompose()
 			&& _composeControls->requestEditableMessageNavigation(e)) {
 			return;
 		}
@@ -1873,7 +1873,7 @@ void ChatWidget::setupComposeControls() {
 	) | rpl::on_next([=](
 			ComposeControls::EditableMessageNavigationRequest request) {
 		using Request = ComposeControls::EditableMessageNavigationRequest;
-		if (_bottom->isButtonActive()) {
+		if (_bottom->replacesCompose()) {
 			return;
 		}
 		if (request.mode == Request::Mode::Edit && !request.currentId) {
@@ -1989,7 +1989,7 @@ void ChatWidget::setupSwipeReplyAndBack() {
 			resolvedTopic(),
 			SendPermission::Anything);
 		const auto allowInAnotherChat = still && still->allowsForward();
-		const auto bottomBarActive = _bottom->isButtonActive();
+		const auto bottomBarActive = _bottom->replacesCompose();
 		if (allowInAnotherChat && (bottomBarActive || !canSendReply)) {
 			return true;
 		} else if (!bottomBarActive && canSendReply) {
@@ -3215,7 +3215,7 @@ void ChatWidget::checkMaybeSendBotStart() {
 
 void ChatWidget::joinChannelAction() {
 	if (const auto channel = _peer->asChannel()) {
-		session().api().joinChannel(channel);
+		JoinChannel(controller(), channel);
 	} else {
 		updateControlsVisibility();
 	}
@@ -3385,7 +3385,7 @@ void ChatWidget::updateControlsVisibility() {
 	if (_stash) {
 		_stash->updateButton();
 	}
-	const auto active = _bottom->isButtonActive();
+	const auto active = _bottom->replacesCompose();
 	const auto choosingTheme = isChoosingTheme();
 	const auto hasSublistReplacement = _bottom->hasOpenChatButton()
 		|| _bottom->hasAboutHiddenAuthor();
@@ -3401,7 +3401,7 @@ void ChatWidget::updateControlsVisibility() {
 		setKeyboardReplyTo(nullptr);
 		hideKeyboardReplyToExternal();
 	}
-	if (active || choosingTheme) {
+	if (active || choosingTheme || _composeSearch) {
 		if (_supportAutocomplete) {
 			_supportAutocomplete->hide();
 		}
@@ -3790,7 +3790,7 @@ bool ChatWidget::keyboardRowsVisible() const {
 void ChatWidget::updateKeyboardUiState(bool hasMarkup, bool suppress) {
 	const auto rowsVisible = keyboardRowsVisible();
 	const auto replyVisible = _keyboardReplyExternalVisible;
-	const auto canShow = _canSendMessages && !_bottom->isButtonActive();
+	const auto canShow = _canSendMessages && !_bottom->replacesCompose();
 	_botKeyboardShownToggleShown = hasMarkup
 		&& canShow
 		&& !rowsVisible
@@ -4233,7 +4233,7 @@ QPixmap ChatWidget::grabForShowAnimation(const Window::SectionSlideParams &param
 	if (hideTopBarShadow) {
 		_topBarShadow->hide();
 	}
-	if (_bottom->isButtonActive()) {
+	if (_bottom->replacesCompose()) {
 		_composeControls->hide();
 	} else {
 		_composeControls->showForGrab();
@@ -4866,12 +4866,14 @@ void ChatWidget::updateControlsGeometry() {
 			_composeControls->setFieldMaxHeight(
 				st::historyComposeFieldMaxHeight);
 		}
-		if (!bottomHeight) {
+		if (!bottomHeight && _composeSearch) {
+			bottom -= st::historyComposeButton.height;
+		} else if (!bottomHeight && !_bottom->replacesCompose()) {
 			bottom -= _composeControls->heightCurrent();
 		}
 	}
 	const auto composeTop = bottom;
-	if (_suggestOptions) {
+	if (_suggestOptions && !_bottom->replacesCompose()) {
 		bottom -= st::historyReplyHeight;
 	}
 	bottom -= tabsBottomSkip;
@@ -4973,7 +4975,7 @@ void ChatWidget::paintEvent(QPaintEvent *e) {
 		QRect(0, aboveHeight, width(), height() - aboveHeight));
 	SectionWidget::PaintBackground(controller(), _theme.get(), this, bg);
 
-	if (_suggestOptions && !_bottom->isButtonActive()) {
+	if (_suggestOptions && !_bottom->replacesCompose()) {
 		auto p = QPainter(this);
 		const auto backy = _composeControlsTop
 			- st::historyReplyHeight;
@@ -5114,7 +5116,7 @@ void ChatWidget::showFinishedHook() {
 	_topBar->setAnimatingMode(false);
 	const auto replaced = _bottom->hasOpenChatButton()
 		|| _bottom->hasAboutHiddenAuthor()
-		|| _bottom->isButtonActive();
+		|| _bottom->replacesCompose();
 	if (replaced) {
 		if (Ui::InFocusChain(this)) {
 			_inner->setFocus();
@@ -6096,7 +6098,7 @@ void ChatWidget::updateBotKeyboard(History *h, bool force) {
 	}
 	const auto forceReply = _keyboard->forceReply() && !realReplySource;
 	const auto canShow = _canSendMessages
-		&& !_bottom->isButtonActive()
+		&& !_bottom->replacesCompose()
 		&& !_composeSearch;
 	if (isChoosingTheme()) {
 		_kbScroll->hide();
@@ -6167,7 +6169,7 @@ void ChatWidget::toggleBotKeyboard(bool manual) {
 	if (!_keyboard) {
 		return;
 	}
-	const auto fieldEnabled = _canSendMessages && !_bottom->isButtonActive();
+	const auto fieldEnabled = _canSendMessages && !_bottom->replacesCompose();
 	const auto rowsVisible = keyboardRowsVisible();
 	const auto externalVisible = _keyboardReplyExternalVisible;
 	const auto hiddenStateSourceId = keyboardSourceIdForHiddenState();
@@ -6937,12 +6939,7 @@ bool ChatWidget::searchInChatEmbedded(
 		}
 		const auto search = crl::guard(this, [=] {
 			const auto update = [=] {
-				if (_composeSearch) {
-					_composeControls->hide();
-				} else {
-					_composeControls->show();
-				}
-				updateBotKeyboard();
+				updateControlsVisibility();
 				updateControlsGeometry();
 			};
 			_composeSearch = std::make_unique<ComposeSearch>(

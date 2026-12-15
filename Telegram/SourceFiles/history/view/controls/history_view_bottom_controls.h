@@ -70,16 +70,15 @@ public:
 	void updateControlsVisibility();
 	void setInReportMode(bool value);
 	void updateReportMessagesText(int selectedCount);
-	void setChannelBarVisit(not_null<QWidget*> list);
 
-	[[nodiscard]] bool isButtonActive() const;
+	[[nodiscard]] bool replacesCompose() const;
 	[[nodiscard]] bool botStartShown() const;
 	[[nodiscard]] bool canSendTexts() const;
 	[[nodiscard]] bool hasOpenChatButton() const;
 	[[nodiscard]] bool hasAboutHiddenAuthor() const;
 	[[nodiscard]] int contentHeight() const;
 
-	[[nodiscard]] rpl::producer<bool> isButtonActiveValue() const;
+	[[nodiscard]] rpl::producer<bool> replacesComposeValue() const;
 	[[nodiscard]] rpl::producer<int> contentHeightValue() const;
 
 	[[nodiscard]] rpl::producer<BottomControlsAction> actionRequests() const;
@@ -88,10 +87,6 @@ private:
 	void setupButtons();
 	void setupGiftToChannelButton();
 	void setupDirectMessageButton();
-	void setupOverlayIconButton(
-		not_null<Ui::IconButton*> button,
-		bool alignRight,
-		Fn<void()> refresh);
 	void setupOpenChatButton();
 	void setupAboutHiddenAuthor();
 	void setupPeerUpdates();
@@ -103,7 +98,8 @@ private:
 	void refreshGiftToChannelShown();
 	void refreshDirectMessageShown();
 
-	void recomputeContentHeight();
+	void recomputeContentHeight(bool hasButton);
+	[[nodiscard]] Ui::FlatButton *activeButton() const;
 	void updateControlsGeometry();
 
 	[[nodiscard]] bool isBotStart() const;
@@ -129,7 +125,7 @@ private:
 	std::unique_ptr<Ui::FlatButton> _botStart;
 	std::unique_ptr<ChannelBarButton> _joinChannel;
 	std::unique_ptr<Ui::FlatButton> _joinGroup;
-	std::unique_ptr<ChannelBarButton> _muteUnmute;
+	std::unique_ptr<Ui::FlatButton> _muteUnmute;
 	std::unique_ptr<Ui::FlatButton> _discuss;
 	std::unique_ptr<Ui::FlatButton> _reportMessages;
 	QPointer<Ui::IconButton> _giftToChannel;
@@ -141,7 +137,7 @@ private:
 
 	rpl::event_stream<BottomControlsAction> _actionRequests;
 
-	rpl::variable<bool> _isButtonActive = false;
+	rpl::variable<bool> _replacesCompose = false;
 	rpl::variable<int> _contentHeight = 0;
 
 	bool _canSendMessages = false;

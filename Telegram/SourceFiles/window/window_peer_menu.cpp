@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_communities.h"
 #include "api/api_global_privacy.h"
 #include "api/api_merge_album.h"
+#include "api/api_news_feed.h"
 #include "api/api_polls.h"
 #include "api/api_selected_action.h"
 #include "api/api_sending.h"
@@ -492,6 +493,7 @@ private:
 	void addDeleteChat();
 	void addLeaveChat();
 	void addJoinChat();
+	void addChannelNews();
 	void addTopicLink();
 	void addManageTopic();
 	void addManageChat();
@@ -1185,6 +1187,152 @@ void Filler::addJoinChat() {
 	}, &st::menuIconAddToFolder);
 }
 
+void ShowChannelNewsToast(
+		const std::shared_ptr<ChatHelpers::Show> &show,
+		not_null<ChannelData*> channel,
+		tr::phrase<> text,
+		not_null<const style::icon*> icon) {
+	show->showToast({
+		.title = channel->name(),
+		.text = text(tr::now, tr::rich),
+		.icon = icon,
+		.attach = RectPart::Bottom,
+	});
+}
+
+void AddChannelToNews(
+		std::shared_ptr<ChatHelpers::Show> show,
+		not_null<ChannelData*> channel) {
+	if (channel->amParticipant()
+		|| channel->isForbidden()
+		|| channel->isCommunity()
+		|| !Api::UsesNewsSubscription(channel)) {
+		return;
+	}
+	channel->session().api().joinChannel(
+		channel,
+		ApiWrap::JoinChannelMode::News,
+		[=] {
+			channel->session().api().chatParticipants().applyInNews(
+				channel,
+				true);
+			if (channel->inNews()) {
+				ShowChannelNewsToast(
+					show,
+					channel,
+					tr::lng_channel_added_to_news_toast,
+					&st::historyChannelBarNewsToastIcon);
+			}
+		});
+}
+
+void RemoveChannelFromNews(
+		std::shared_ptr<ChatHelpers::Show> show,
+		not_null<ChannelData*> channel) {
+	if (!channel->inNews()) {
+		return;
+	}
+	const auto leave = [=] {
+		if (!channel->inNews() || !Api::UsesNewsSubscription(channel)) {
+			return;
+		}
+		channel->session().api().leaveChannel(channel, [=] {
+			channel->session().api().chatParticipants().applyInNews(
+				channel,
+				false);
+			ShowChannelNewsToast(
+				show,
+				channel,
+				tr::lng_channel_removed_from_news_toast,
+				&st::historyChannelBarNewsRemoveToastIcon);
+		}, [=](const MTP::Error &error) {
+			MTP::ShowErrorFallback(show, error);
+		});
+	};
+	if (channel->hasUsername()) {
+		leave();
+		return;
+	}
+	show->showBox(Ui::MakeConfirmBox({
+		.text = tr::lng_channel_remove_from_news_sure(),
+		.confirmed = [=](Fn<void()> close) {
+			leave();
+			close();
+		},
+		.confirmText = tr::lng_box_remove(),
+		.confirmStyle = &st::attentionBoxButton,
+		.title = tr::lng_channel_remove_from_news(),
+	}));
+}
+
+void Filler::addChannelNews() {
+	const auto channel = _peer->asBroadcast();
+	if (!channel
+		|| _topic
+		|| _sublist
+		|| channel->isForbidden()
+		|| channel->isCommunity()
+		|| !Api::UsesNewsSubscription(channel)) {
+		return;
+	}
+	const auto show = _controller->uiShow();
+	using Flag = Data::PeerUpdate::Flag;
+	auto hide = rpl::merge(
+		channel->session().changes().peerUpdates(
+			channel,
+			Flag::ChannelAmIn | Flag::Rights
+		) | rpl::to_empty,
+		Api::NewsAvailableValue(
+			&channel->session()
+		) | rpl::skip(1) | rpl::to_empty
+	) | rpl::map_to(anim::type::instant);
+	if (channel->inNews()) {
+		if (const auto status = _addAction(
+				tr::lng_channel_added_to_news(tr::now),
+				nullptr,
+				&st::menuIconNews)) {
+			status->setEnabled(false);
+		}
+		_addAction({
+			.text = tr::lng_channel_remove_from_news(tr::now),
+			.handler = [=] { RemoveChannelFromNews(show, channel); },
+			.icon = &st::menuIconNewsRemoveAttention,
+			.hideRequests = std::move(hide),
+			.isAttention = true,
+		});
+	} else if (!channel->amIn()) {
+		_addAction({
+			.text = tr::lng_channel_add_to_news(tr::now),
+			.handler = [=] { AddChannelToNews(show, channel); },
+			.icon = &st::menuIconNews,
+			.hideRequests = std::move(hide),
+		});
+	} else if (!channel->canPostMessages()) {
+		_addAction({
+			.text = tr::lng_channel_remove_from_chats(tr::now)
+				+ u" \u2192 "_q
+				+ tr::lng_news_title(tr::now),
+			.handler = [=] {
+				if (!channel->amIn()
+					|| channel->canPostMessages()
+					|| !Api::UsesNewsSubscription(channel)) {
+					return;
+				}
+				channel->session().api().moveChannelToNews(channel, [=] {
+					ShowChannelNewsToast(
+						show,
+						channel,
+						tr::lng_channel_removed_from_chats_toast,
+						&st::historyChannelBarChatsToastIcon);
+				});
+			},
+			.icon = &st::menuIconChatsRemoveAttention,
+			.hideRequests = std::move(hide),
+			.isAttention = true,
+		});
+	}
+}
+
 void Filler::addBlockUser() {
 	const auto user = _peer->asUser();
 	if (!user
@@ -1321,7 +1469,11 @@ void Filler::addDirectMessages() {
 		return;
 	}
 	const auto monoforum = channel->broadcastMonoforum();
-	if (!monoforum || !monoforum->amMonoforumAdmin()) {
+	const auto subscriber = (_request.section == Section::History)
+		&& channel->amIn()
+		&& !channel->canPostMessages();
+	if (!monoforum || (!monoforum->amMonoforumAdmin()
+		&& (!subscriber || monoforum->monoforumDisabled()))) {
 		return;
 	}
 	const auto navigation = _controller;
@@ -1966,7 +2118,10 @@ void Filler::addSendGift() {
 
 	const auto peer = _peer;
 	const auto navigation = _controller;
-	_addAction(tr::lng_profile_gift_premium(tr::now), [=] {
+	const auto label = (channel && _request.section == Section::History)
+		? tr::lng_gift_channel_title(tr::now)
+		: tr::lng_profile_gift_premium(tr::now);
+	_addAction(label, [=] {
 		Ui::ShowStarGiftBox(navigation, peer);
 	}, &st::menuIconGiftPremium);
 }
@@ -2470,6 +2625,13 @@ void Filler::fillSearchResultMenuActions() {
 void Filler::fillHistoryActions() {
 	addNewWindow(false);
 	addToggleMuteSubmenu(true);
+	addChannelNews();
+	if (const auto channel = _peer->asBroadcast()
+			; channel && channel->amIn() && !channel->canPostMessages()) {
+		addViewDiscussion();
+		addSendGift();
+		addToggleArchive();
+	}
 	addCreateTopic();
 	addInfo();
 	addViewAsTopics();
@@ -2487,7 +2649,6 @@ void Filler::fillHistoryActions() {
 	addCreatePoll();
 	addCreateTodoList();
 	addThemeEdit();
-	// addViewDiscussion();
 	addToggleNoForwards();
 	addDirectMessages();
 	addExportChat();
