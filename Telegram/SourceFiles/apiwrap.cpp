@@ -2079,13 +2079,6 @@ void ApiWrap::joinChannel(
 				});
 		}).fail([=](const MTP::Error &error) {
 			const auto &type = error.type();
-			if (news
-				&& (type == u"ACCESS_DENIED"_q
-					|| type == u"PREMIUM_ACCOUNT_REQUIRED"_q)) {
-				_channelAmInRequests.remove(channel);
-				joinChannel(channel, JoinChannelMode::Chats);
-				return;
-			}
 
 			const auto show = ShowForPeer(channel);
 			if (type == u"CHANNEL_PRIVATE"_q
