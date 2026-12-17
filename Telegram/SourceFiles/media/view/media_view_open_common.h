@@ -97,6 +97,14 @@ public:
 	OpenRequest(
 		Window::SessionController *controller,
 		not_null<DocumentData*> document,
+		Data::FileOrigin origin)
+	: _controller(controller)
+	, _document(document)
+	, _fileOrigin(std::move(origin)) {
+	}
+	OpenRequest(
+		Window::SessionController *controller,
+		not_null<DocumentData*> document,
 		const Data::CloudTheme &cloudTheme)
 	: _controller(controller)
 	, _document(document)

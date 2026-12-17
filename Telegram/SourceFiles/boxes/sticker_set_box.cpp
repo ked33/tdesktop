@@ -1711,9 +1711,9 @@ void StickerSetBox::Inner::mouseReleaseEvent(QMouseEvent *e) {
 					Media::View::OpenRequest(
 						controller,
 						document,
-						nullptr,
-						MsgId(0),
-						PeerId(0)));
+						Data::FileOriginStickerSet(
+							_setId,
+							_setAccessHash)));
 			}
 		}
 	} else if (const auto document = elementDocument(index)) {

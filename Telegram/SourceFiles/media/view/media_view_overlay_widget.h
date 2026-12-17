@@ -97,6 +97,7 @@ struct LoadedPart;
 namespace Media::View {
 
 class RecognitionTranslation;
+class StickerAnimation;
 
 class VideoStream;
 class PlaybackSponsored;
@@ -749,6 +750,7 @@ private:
 	QString _documentLoadingTo;
 	std::shared_ptr<Data::PhotoMedia> _photoMedia;
 	std::shared_ptr<Data::DocumentMedia> _documentMedia;
+	std::unique_ptr<StickerAnimation> _stickerAnimation;
 	std::shared_ptr<Data::PhotoMedia> _videoCoverMedia;
 	base::flat_set<std::shared_ptr<Data::PhotoMedia>> _preloadPhotos;
 	base::flat_set<std::shared_ptr<Data::DocumentMedia>> _preloadDocuments;

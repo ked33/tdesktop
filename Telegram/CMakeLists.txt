@@ -1943,6 +1943,8 @@ PRIVATE
     media/view/media_view_group_thumbs.cpp
     media/view/media_view_group_thumbs.h
     media/view/media_view_story_caption.cpp
+    media/view/media_view_sticker_animation.cpp
+    media/view/media_view_sticker_animation.h
     media/view/media_view_open_common.cpp
     media/view/media_view_open_common.h
     media/view/media_view_overlay_navigation.cpp

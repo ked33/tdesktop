@@ -86,6 +86,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/view/media_view_pip.h"
 #include "media/view/media_view_playback_sponsored.h"
 #include "media/view/media_view_recognition_translation.h"
+#include "media/view/media_view_sticker_animation.h"
 #include "media/view/media_view_video_stream.h"
 #include "menu/menu_sponsored.h"
 #include "platform/platform_file_utilities.h"
@@ -1887,6 +1888,7 @@ void OverlayWidget::clearImageFilePreview() {
 
 void OverlayWidget::clearStreaming(bool savePosition) {
 	clearImageFilePreview();
+	_stickerAnimation = nullptr;
 	Test::VideoScrollViewer(Test::VideoScrollViewerEvent::ClearStream, _window);
 	cancelPlaybackHolds();
 	_speedBoostAnimation.stop();
@@ -1941,6 +1943,9 @@ void OverlayWidget::documentUpdated(not_null<DocumentData*> document) {
 		showSaveMsgToast(
 			base::take(_documentLoadingTo),
 			tr::lng_mediaview_video_saved_to);
+	}
+	if (_stickerAnimation && _documentMedia->loaded()) {
+		update();
 	}
 }
 
@@ -3412,7 +3417,7 @@ bool OverlayWidget::radialAnimationCallback(crl::time now) {
 		&& (!anim::Disabled() || updated)) {
 		update(radialRect());
 	}
-	if (_imageFilePreview) {
+	if (_imageFilePreview || _stickerAnimation) {
 		return true;
 	}
 	const auto ready = _document && _documentMedia->loaded();
@@ -5549,8 +5554,23 @@ void OverlayWidget::displayDocument(
 
 	refreshMediaViewer();
 	if (_document) {
-		if (_document->sticker()) {
-			if (const auto image = _documentMedia->getStickerLargeNow()) {
+		if (const auto sticker = _document->sticker()) {
+			if (sticker->isAnimated()) {
+				const auto dimensions = _document->dimensions.isEmpty()
+					? QSize(kStickerSideSize, kStickerSideSize)
+					: _document->dimensions;
+				_stickerAnimation = std::make_unique<StickerAnimation>(
+					_documentMedia.get(),
+					fileOrigin(),
+					BoundDisplaySize(
+						style::ConvertScale(dimensions),
+						kMaxDisplayImageSize / style::DevicePixelRatio()),
+					[=] { update(); });
+			}
+			const auto image = sticker->isStatic()
+				? _documentMedia->getStickerLargeNow()
+				: nullptr;
+			if (image) {
 				setStaticContent(image->original());
 			} else if (const auto thumbnail = _documentMedia->thumbnail()) {
 				setStaticContent(thumbnail->pix(
@@ -7444,6 +7464,22 @@ Ui::GL::ChosenRenderer OverlayWidget::chooseRenderer(
 }
 
 void OverlayWidget::paint(not_null<Renderer*> renderer) {
+	if (_stickerAnimation) {
+		if (auto frame = _stickerAnimation->nextFrame(); !frame.isNull()) {
+			const auto bubble = documentBubbleShown();
+			const auto size = flipSizeByRotation(
+				frame.size() / style::DevicePixelRatio());
+			setStaticContent(std::move(frame));
+			if (_width != size.width() || _height != size.height()) {
+				_w = size.width();
+				_h = size.height();
+				contentSizeChanged();
+			}
+			if (bubble) {
+				updateControls();
+			}
+		}
+	}
 	renderer->paintBackground();
 	if (contentShown()) {
 		if (videoShown()) {
@@ -7486,6 +7522,9 @@ void OverlayWidget::paint(not_null<Renderer*> renderer) {
 				geometry,
 				_staticContentTransparent,
 				fillTransparentBackground);
+			if (_stickerAnimation) {
+				_stickerAnimation->markFrameShown();
+			}
 		}
 		paintRadialLoading(renderer);
 		if (_stories) {
