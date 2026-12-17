@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "media/view/media_view_sticker_animation.h"
 
+#include "chat_helpers/stickers_lottie.h"
 #include "data/data_document.h"
 #include "data/data_document_media.h"
 #include "data/data_file_origin.h"
@@ -41,16 +42,21 @@ QImage StickerAnimation::nextFrame() {
 		return {};
 	}
 	auto frame = _player->frame(_size, {}, false, crl::now(), false);
-	if (frame.image.isNull() || _frameIndex == frame.index) {
+	if (frame.image.isNull()) {
 		return {};
 	}
-	_frameIndex = frame.index;
+	_frameNeedsMark = true;
+	const auto cacheKey = frame.image.cacheKey();
+	if (_frameCacheKey == cacheKey) {
+		return {};
+	}
+	_frameCacheKey = cacheKey;
 	return std::move(frame.image);
 }
 
 void StickerAnimation::markFrameShown() {
-	if (_frameIndex && _player->ready()) {
-		_player->markFrameShown();
+	if (_frameNeedsMark) {
+		_frameNeedsMark = !_player->markFrameShown();
 	}
 }
 
@@ -58,11 +64,11 @@ void StickerAnimation::createPlayer() {
 	const auto document = _media->owner();
 	if (document->sticker()->isLottie()) {
 		_player = std::make_unique<HistoryView::LottiePlayer>(
-			std::make_unique<Lottie::SinglePlayer>(
-				Lottie::ReadContent(
-					_media->bytes(),
-					document->filepath()),
-				Lottie::FrameRequest{ _size * style::DevicePixelRatio() },
+			ChatHelpers::LottiePlayerFromDocument(
+				_media,
+				nullptr,
+				ChatHelpers::StickerLottieSize::MessageHistory,
+				_size * style::DevicePixelRatio(),
 				Lottie::Quality::High));
 	} else {
 		_player = std::make_unique<HistoryView::WebmPlayer>(

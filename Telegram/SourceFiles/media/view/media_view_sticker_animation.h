@@ -9,7 +9,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <QtGui/QImage>
 #include <memory>
-#include <optional>
 
 namespace Data {
 class DocumentMedia;
@@ -41,7 +40,8 @@ private:
 	const QSize _size;
 	std::unique_ptr<HistoryView::StickerPlayer> _player;
 	Fn<void()> _repaint;
-	std::optional<int> _frameIndex;
+	qint64 _frameCacheKey = 0;
+	bool _frameNeedsMark = false;
 
 };
 
