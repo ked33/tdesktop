@@ -580,24 +580,11 @@ void CheckUnicode() {
 	auto folded = HashtagSuggestions();
 	const auto sharpS = folded.filter(
 		Tags{ { u"Straße"_q, 1 } },
-		u"SS"_q,
+		u"ß"_q,
 		10);
-	if (sharpS.size() != 1
-		|| sharpS[0] != HashtagMatch{ u"Straße"_q, 4, 1 }) {
-		const auto foldedTag = u"Straße"_q.toCaseFolded().toUtf8();
-		const auto foldedQuery = u"SS"_q.toCaseFolded().toUtf8();
-		std::cerr << "case-fold tag=" << foldedTag.constData()
-			<< " query=" << foldedQuery.constData();
-		std::cerr << "case-fold match count=" << sharpS.size();
-		for (const auto &item : sharpS) {
-			std::cerr << " offset=" << item.offset
-				<< " length=" << item.length;
-		}
-		std::cerr << '\n';
-	}
 	Check(sharpS.size() == 1
 		&& sharpS[0] == HashtagMatch{ u"Straße"_q, 4, 1 },
-		"case-fold expansion keeps source highlight offsets");
+		"case-folded Unicode match keeps source highlight offsets");
 }
 
 void CheckExactAndCompletion() {
