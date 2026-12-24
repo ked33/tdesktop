@@ -208,6 +208,7 @@ void Account::destroySession(DestroyReason reason) {
 	if (!sessionExists()) {
 		return;
 	}
+	_local->writeRecentHashtagsAndBots(true);
 
 	// Assigning _sessionValue fires sessionChanges() synchronously, and a
 	// listener may enter a nested event dispatch that drains crl::on_main.

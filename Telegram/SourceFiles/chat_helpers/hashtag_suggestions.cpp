@@ -13,6 +13,19 @@ namespace ChatHelpers {
 namespace {
 
 constexpr auto kMaxHashtagLength = 64;
+constexpr auto kMaxHashtagSuggestions = 1000;
+constexpr auto kIndexedPrefixLength = 8;
+
+quint64 HashtagGramHash(const QString &text, int offset, int length) {
+	auto hash = quint64(14695981039346656037ULL);
+	hash ^= quint64(length);
+	hash *= quint64(1099511628211ULL);
+	for (auto i = offset; i != offset + length; ++i) {
+		hash ^= text.at(i).unicode();
+		hash *= quint64(1099511628211ULL);
+	}
+	return hash;
+}
 
 bool IsHashtagCharacter(char32_t ch) {
 	const auto category = QChar::category(ch);
@@ -114,7 +127,7 @@ QString HashtagSuggestions::normalize(const QString &text) const {
 
 HashtagSuggestions::Entry HashtagSuggestions::prepare(
 		const QString &tag) const {
-	auto result = Entry{ tag, normalize(tag), {} };
+	auto result = Entry{ tag, normalize(tag.toCaseFolded()), {} };
 	if (result.key.size() == tag.size()) {
 		return result;
 	}
@@ -124,7 +137,7 @@ HashtagSuggestions::Entry HashtagSuggestions::prepare(
 			&& i + 1 < tag.size()
 			&& tag.at(i + 1).isLowSurrogate()) ? 2 : 1;
 		const auto end = i + length;
-		const auto piece = normalize(tag.mid(i, length));
+		const auto piece = normalize(tag.mid(i, length).toCaseFolded());
 		if (piece.isEmpty() && !result.spans.empty()) {
 			result.spans.back().end = end;
 		}
@@ -155,18 +168,10 @@ const HashtagMatches &HashtagSuggestions::filter(
 		const QList<QPair<QString, ushort>> &tags,
 		const QString &query,
 		int limit) {
-	const auto normalized = normalize(query.toLower());
-	limit = std::max(limit, 0);
+	const auto normalized = normalize(query.toCaseFolded());
+	limit = std::clamp(limit, 0, kMaxHashtagSuggestions);
 	if (!_dirty && _filtered && normalized == _query && limit == _limit) {
 		return _matches;
-	}
-	if (_dirty) {
-		_entries.clear();
-		_entries.reserve(tags.size());
-		for (const auto &item : tags) {
-			_entries.push_back(prepare(item.first));
-		}
-		_dirty = false;
 	}
 	_filtered = true;
 	_query = normalized;
@@ -177,39 +182,122 @@ const HashtagMatches &HashtagSuggestions::filter(
 	if (!limit) {
 		return _matches;
 	}
+	if (_dirty) {
+		_entries.clear();
+		_entries.reserve(tags.size());
+		_index.clear();
+		_index.reserve(tags.size());
+		_prefixIndex.clear();
+		_prefixIndex.reserve(tags.size());
+		for (const auto &item : tags) {
+			_entries.push_back(prepare(item.first));
+		}
+		for (auto i = 0; i != int(_entries.size()); ++i) {
+			const auto &key = _entries[i].key;
+			for (auto length = 4;
+				length <= std::min(kIndexedPrefixLength, int(key.size()));
+				++length) {
+				_prefixIndex[HashtagGramHash(key, 0, length)].push_back(
+					quint32(i));
+			}
+			for (auto length = 1;
+				length <= std::min(3, int(key.size()));
+				++length) {
+				for (auto offset = 0; offset + length <= key.size(); ++offset) {
+					auto &entry = _index[HashtagGramHash(
+						key,
+						offset,
+						length)];
+					if (entry.lastTag != quint32(i)) {
+						entry.tags.push_back(quint32(i));
+						entry.lastTag = quint32(i);
+					}
+				}
+			}
+		}
+		_dirty = false;
+	}
 	const auto size = std::min(limit, int(_entries.size()));
 	_matches.reserve(size);
 	if (!_query.isEmpty()) {
 		_prefix.reserve(size);
 		_infix.reserve(size);
 	}
-	for (const auto &entry : _entries) {
-		const auto offset = _query.isEmpty()
-			? 0
-			: int(entry.key.indexOf(_query, 0, Qt::CaseInsensitive));
-		if (offset < 0 || (!_query.isEmpty()
-			&& entry.key.size() == _query.size())) {
-			continue;
+	if (_query.isEmpty()) {
+		for (auto i = 0; i != size; ++i) {
+			_matches.push_back(match(_entries[i], 0, 0));
 		}
-		if (_query.isEmpty()) {
-			_matches.push_back(match(entry, offset, int(_query.size())));
-			if (_matches.size() == limit) {
-				break;
-			}
-		} else if (offset == 0 && _prefix.size() < limit) {
-			_prefix.push_back(match(entry, offset, int(_query.size())));
-		} else if (offset > 0 && _infix.size() < limit) {
-			_infix.push_back(match(entry, offset, int(_query.size())));
+		return _matches;
+	}
+	const auto prefixSize = std::min(
+		kIndexedPrefixLength,
+		int(_query.size()));
+	auto prefixCandidates = static_cast<const QVector<quint32>*>(nullptr);
+	if (prefixSize <= 3) {
+		const auto prefix = _index.constFind(HashtagGramHash(
+			_query,
+			0,
+			prefixSize));
+		if (prefix != _index.cend()) {
+			prefixCandidates = &prefix->tags;
+		}
+	} else {
+		const auto prefix = _prefixIndex.constFind(HashtagGramHash(
+			_query,
+			0,
+			prefixSize));
+		if (prefix != _prefixIndex.cend()) {
+			prefixCandidates = &prefix.value();
 		}
 	}
-	for (const auto list : { &_prefix, &_infix }) {
-		const auto remaining = std::min(
-			limit - int(_matches.size()),
-			int(list->size()));
-		for (auto i = 0; i < remaining; ++i) {
-			_matches.push_back((*list)[i]);
+	if (prefixCandidates) {
+		for (const auto i : *prefixCandidates) {
+			const auto &entry = _entries[i];
+			if (entry.key.startsWith(_query, Qt::CaseInsensitive)
+				&& entry.key.size() != _query.size()) {
+				_prefix.push_back(match(entry, 0, int(_query.size())));
+				if (_prefix.size() == limit) {
+					_matches = _prefix;
+					return _matches;
+				}
+			}
 		}
-		list->clear();
+	}
+	auto candidates = static_cast<const IndexEntry*>(nullptr);
+	const auto gramSize = std::min(3, int(_query.size()));
+	for (auto offset = 0; offset + gramSize <= _query.size(); ++offset) {
+		const auto i = _index.constFind(HashtagGramHash(
+			_query,
+			offset,
+			gramSize));
+		if (i == _index.cend()) {
+			_matches = _prefix;
+			return _matches;
+		} else if (!candidates || i->tags.size() < candidates->tags.size()) {
+			candidates = &i.value();
+		}
+	}
+	for (const auto i : candidates->tags) {
+		const auto &entry = _entries[i];
+		const auto offset = int(entry.key.indexOf(
+			_query,
+			0,
+			Qt::CaseInsensitive));
+		if (offset < 0 || entry.key.size() == _query.size()) {
+			continue;
+		} else if (offset > 0 && _infix.size() < limit - _prefix.size()) {
+			_infix.push_back(match(entry, offset, int(_query.size())));
+			if (_infix.size() == limit - _prefix.size()) {
+				break;
+			}
+		}
+	}
+	_matches.reserve(_prefix.size() + _infix.size());
+	for (const auto &match : _prefix) {
+		_matches.push_back(match);
+	}
+	for (const auto &match : _infix) {
+		_matches.push_back(match);
 	}
 	return _matches;
 }

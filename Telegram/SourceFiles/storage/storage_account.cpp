@@ -193,11 +193,13 @@ Account::Account(not_null<Main::Account*> owner, const QString &dataName)
 , _writeMapTimer([=] { writeMap(); })
 , _writePrefsTimer([=] { writePrefs(); })
 , _writeLocationsTimer([=] { writeLocations(); })
-, _writeSearchSuggestionsTimer([=] { writeSearchSuggestions(); }) {
+, _writeSearchSuggestionsTimer([=] { writeSearchSuggestions(); })
+, _writeRecentHashtagsTimer([=] { writeRecentHashtagsAndBots(true); }) {
 }
 
 Account::~Account() {
 	Expects(!_writeSearchSuggestionsTimer.isActive());
+	Expects(!_writeRecentHashtagsTimer.isActive());
 
 	if (_localKey) {
 		if (_prefsChanged) {
@@ -2880,9 +2882,22 @@ void Account::readSavedGifs() {
 	}
 }
 
-void Account::writeRecentHashtagsAndBots() {
-	const auto notify = gsl::finally([&] { _recentHashtagsChanges.fire({}); });
-	const auto &write = cRecentWriteHashtags();
+void Account::writeRecentHashtagsAndBots(bool flush) {
+	if (flush) {
+		if (!_recentHashtagsChanged) {
+			return;
+		}
+		_writeRecentHashtagsTimer.cancel();
+	} else {
+		_recentHashtagsChanged = true;
+		const auto notify = gsl::finally([&] { _recentHashtagsChanges.fire({}); });
+		if (!_writeRecentHashtagsTimer.isActive()) {
+			_writeRecentHashtagsTimer.callOnce(kDelayedWriteTimeout);
+		}
+		return;
+	}
+	_recentHashtagsChanged = false;
+	const auto &write = readRecentHashtagsAndBots().list();
 	const auto &search = cRecentSearchHashtags();
 	const auto &bots = _owner->session().recentInlineBots().list();
 
@@ -2959,18 +2974,22 @@ rpl::producer<> Account::recentHashtagsChanges() const {
 	return _recentHashtagsChanges.events();
 }
 
-void Account::readRecentHashtagsAndBots() {
-	if (_recentHashtagsAndBotsWereRead) return;
+RecentWriteHashtags &Account::readRecentHashtagsAndBots() {
+	if (_recentHashtagsAndBotsWereRead) {
+		return _recentWriteHashtags;
+	}
 	_recentHashtagsAndBotsWereRead = true;
 
-	if (!_recentHashtagsAndBotsKey) return;
+	if (!_recentHashtagsAndBotsKey) {
+		return _recentWriteHashtags;
+	}
 
 	FileReadDescriptor hashtags;
 	if (!ReadEncryptedFile(hashtags, _recentHashtagsAndBotsKey, _basePath, _localKey)) {
 		ClearKey(_recentHashtagsAndBotsKey, _basePath);
 		_recentHashtagsAndBotsKey = 0;
 		writeMapDelayed();
-		return;
+		return _recentWriteHashtags;
 	}
 
 	quint32 writeCount = 0, searchCount = 0, botsCount = 0;
@@ -3000,6 +3019,7 @@ void Account::readRecentHashtagsAndBots() {
 		write.pop_back();
 	}
 	cSetRecentWriteHashtags(write);
+	_recentWriteHashtags.load(write);
 	cSetRecentSearchHashtags(search);
 	_recentSearchHashtagCounts.clear();
 	for (const auto &[tag, weight] : search) {
@@ -3016,7 +3036,7 @@ void Account::readRecentHashtagsAndBots() {
 					hashtags.version,
 					hashtags.stream);
 				if (!peer) {
-					return; // Broken data.
+					return _recentWriteHashtags;
 				} else if (peer->isUser()
 					&& peer->asUser()->isBot()
 					&& !peer->asUser()->botInfo->inlinePlaceholder.isEmpty()
@@ -3033,6 +3053,7 @@ void Account::readRecentHashtagsAndBots() {
 	if (!hashtags.stream.atEnd()) {
 		readRecentSearchHashtagCounts(hashtags.stream);
 	}
+	return _recentWriteHashtags;
 }
 
 void Account::readRecentSearchHashtagCounts(QDataStream &stream) {
@@ -3068,14 +3089,14 @@ quint64 Account::recentSearchHashtagCount(const QString &tag) {
 	return (i != end(_recentSearchHashtagCounts)) ? i->second : 0;
 }
 
-std::optional<RecentHashtagPack> Account::saveRecentHashtags(
-		Fn<RecentHashtagPack()> getPack,
+bool Account::saveRecentHashtags(
+		Fn<RecentHashtagPack&()> getPack,
 		const QString &text,
 		int limit,
 		Fn<void(const QString &)> record) {
 	auto found = false;
 	auto m = QRegularExpressionMatch();
-	auto recent = getPack();
+	auto &recent = getPack();
 	for (auto i = 0, next = 0
 		; (m = TextUtilities::RegExpHashtag(false).match(text, i)).hasMatch()
 		; i = next) {
@@ -3094,10 +3115,9 @@ std::optional<RecentHashtagPack> Account::saveRecentHashtags(
 			continue;
 		}
 		if (!found
-			&& cRecentWriteHashtags().isEmpty()
+			&& _recentWriteHashtags.isEmpty()
 			&& cRecentSearchHashtags().isEmpty()) {
 			readRecentHashtagsAndBots();
-			recent = getPack();
 		}
 		found = true;
 		if (record) {
@@ -3105,40 +3125,30 @@ std::optional<RecentHashtagPack> Account::saveRecentHashtags(
 		}
 		Local::incrementRecentHashtag(recent, tag, limit);
 	}
-	return found ? base::make_optional(recent) : std::nullopt;
+	return found;
 }
 
 void Account::saveRecentSentHashtags(const QString &text) {
-	const auto result = saveRecentHashtags(
-		[] { return cRecentWriteHashtags(); },
+	readRecentHashtagsAndBots();
+	if (_recentWriteHashtags.addFromText(
 		text,
-		EnhancedSettings::HashtagAutocompleteLimit());
-	if (result) {
-		cSetRecentWriteHashtags(*result);
+		EnhancedSettings::HashtagAutocompleteLimit())) {
 		writeRecentHashtagsAndBots();
 	}
 }
 
 void Account::applyRecentWriteHashtagLimit(int limit) {
-	if (!_recentHashtagsAndBotsWereRead) {
-		readRecentHashtagsAndBots();
+	readRecentHashtagsAndBots();
+	if (_recentWriteHashtags.setLimit(limit)) {
+		writeRecentHashtagsAndBots();
 	}
-	auto recent = cRecentWriteHashtags();
-	if (recent.size() <= limit) {
-		return;
-	}
-	while (recent.size() > limit) {
-		recent.pop_back();
-	}
-	cSetRecentWriteHashtags(recent);
-	writeRecentHashtagsAndBots();
 }
 
 void Account::saveRecentSearchHashtags(const QString &text) {
 	readRecentHashtagsAndBots();
 	auto counted = base::flat_set<QString>();
-	const auto result = saveRecentHashtags(
-		[] { return cRecentSearchHashtags(); },
+	if (saveRecentHashtags(
+		[]() -> RecentHashtagPack& { return cRefRecentSearchHashtags(); },
 		text,
 		64,
 		[&](const QString &tag) {
@@ -3148,9 +3158,7 @@ void Account::saveRecentSearchHashtags(const QString &text) {
 					++count;
 				}
 			}
-		});
-	if (result) {
-		cSetRecentSearchHashtags(*result);
+		})) {
 		writeRecentHashtagsAndBots();
 	}
 }

@@ -410,7 +410,7 @@ bool HashtagAutocomplete::updateFiltered(const QString &filter) {
 
 	const auto &recent = history
 		? cRecentSearchHashtags()
-		: cRecentWriteHashtags();
+		: _session->local().readRecentHashtagsAndBots().list();
 	const auto limit = history
 		? 64
 		: EnhancedSettings::HashtagAutocompleteLimit();

@@ -672,8 +672,7 @@ void FieldAutocomplete::updateFiltered(bool resetScroll) {
 			}
 		}
 	} else if (_type == Type::Hashtags) {
-		_session->local().readRecentHashtagsAndBots();
-		const auto &recent = cRecentWriteHashtags();
+		const auto &recent = _session->local().readRecentHashtagsAndBots().list();
 		hrows = _hashtagSuggestions.filter(recent, _filter, int(recent.size()));
 		if (!resetScroll && hrows == _hrows && !_hiding && !isHidden()) {
 			return;
@@ -1633,15 +1632,8 @@ void FieldAutocomplete::Inner::mousePressEvent(QMouseEvent *e) {
 			auto writeRecent = false;
 			if (_mrows->empty()) {
 				const auto toRemove = _hrows->at(_sel).tag;
-				auto &recent = cRefRecentWriteHashtags();
-				for (auto i = recent.begin(); i != recent.cend();) {
-					if (i->first == toRemove) {
-						i = recent.erase(i);
-						writeRecent = true;
-					} else {
-						++i;
-					}
-				}
+				_session->local().readRecentHashtagsAndBots().remove(toRemove);
+				writeRecent = true;
 			} else {
 				const auto &row = _mrows->at(_sel);
 				switch (row.source) {
@@ -2110,9 +2102,7 @@ void InitFieldAutocomplete(
 		}
 
 		if (parsed.query.isEmpty()) {
-		} else if (parsed.query[0] == '#'
-			&& cRecentWriteHashtags().isEmpty()
-			&& cRecentSearchHashtags().isEmpty()) {
+		} else if (parsed.query[0] == '#') {
 			peer->session().local().readRecentHashtagsAndBots();
 		} else if (parsed.query[0] == '@'
 			&& peer->session().recentInlineBots().list().empty()) {

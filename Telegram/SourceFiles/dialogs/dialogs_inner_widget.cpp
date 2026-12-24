@@ -5104,9 +5104,7 @@ void InnerWidget::onHashtagFilterUpdate(QStringView newFilter) {
 		return;
 	}
 	_hashtagFilter = newFilter.toString();
-	if (cRecentSearchHashtags().isEmpty() && cRecentWriteHashtags().isEmpty()) {
-		session().local().readRecentHashtagsAndBots();
-	}
+	session().local().readRecentHashtagsAndBots();
 	auto &recent = cRecentSearchHashtags();
 	_hashtagResults.clear();
 	if (!recent.isEmpty()) {

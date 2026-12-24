@@ -577,6 +577,14 @@ void CheckUnicode() {
 	auto search = HashtagSuggestions();
 	Check(search.filter(tags, u"fes"_q, 10).empty(),
 		"search history retains accent-sensitive behavior");
+	auto folded = HashtagSuggestions();
+	const auto sharpS = folded.filter(
+		Tags{ { u"Straße"_q, 1 } },
+		u"SS"_q,
+		10);
+	Check(sharpS.size() == 1
+		&& sharpS[0] == HashtagMatch{ u"Straße"_q, 4, 1 },
+		"case-fold expansion keeps source highlight offsets");
 }
 
 void CheckExactAndCompletion() {
@@ -661,7 +669,7 @@ void CheckExactAndCompletion() {
 }
 
 void CheckCacheAndBenchmark() {
-	for (const auto count : { 1000, 5000, 10000 }) {
+	for (const auto count : { 1000, 10000, 1000000 }) {
 		auto tags = Tags();
 		tags.reserve(count);
 		for (auto i = 0; i < count; ++i) {
@@ -672,7 +680,8 @@ void CheckCacheAndBenchmark() {
 		timer.start();
 		const auto coldCount = cache.filter(tags, u"caf"_q, count).size();
 		const auto cold = timer.nsecsElapsed();
-		Check(coldCount == count, "all 10k matches remain available");
+		Check(coldCount == std::min(count, 1000),
+			"million-entry history returns a bounded result set");
 		const auto before = Normalizations;
 		timer.restart();
 		for (auto i = 0; i < 1000; ++i) {

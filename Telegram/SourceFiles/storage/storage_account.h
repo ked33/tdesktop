@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/stickers/data_stickers_set.h"
 #include "data/data_drafts.h"
 #include "storage/cache/storage_cache_database.h"
+#include "storage/storage_recent_hashtags.h"
 #include "webview/webview_common.h"
 
 #include <rpl/event_stream.h>
@@ -179,8 +180,8 @@ public:
 	void readInstalledCustomEmoji();
 	void readFeaturedCustomEmoji();
 
-	void writeRecentHashtagsAndBots();
-	void readRecentHashtagsAndBots();
+	void writeRecentHashtagsAndBots(bool flush = false);
+	RecentWriteHashtags &readRecentHashtagsAndBots();
 	void saveRecentSentHashtags(const QString &text);
 	void saveRecentSearchHashtags(const QString &text);
 	[[nodiscard]] quint64 recentSearchHashtagCount(const QString &tag);
@@ -349,8 +350,8 @@ private:
 	void readMediaLastPlaybackPositions();
 	void writeMediaLastPlaybackPositions();
 
-	std::optional<RecentHashtagPack> saveRecentHashtags(
-		Fn<RecentHashtagPack()> getPack,
+	bool saveRecentHashtags(
+		Fn<RecentHashtagPack&()> getPack,
 		const QString &text,
 		int limit,
 		Fn<void(const QString &)> record = nullptr);
@@ -408,6 +409,7 @@ private:
 	FileKey _recentHashtagsAndBotsKey = 0;
 	rpl::event_stream<> _recentHashtagsChanges;
 	base::flat_map<QString, quint64> _recentSearchHashtagCounts;
+	RecentWriteHashtags _recentWriteHashtags;
 	FileKey _exportSettingsKey = 0;
 	FileKey _installedMasksKey = 0;
 	FileKey _recentMasksKey = 0;
@@ -447,6 +449,8 @@ private:
 	base::Timer _writePrefsTimer;
 	base::Timer _writeLocationsTimer;
 	base::Timer _writeSearchSuggestionsTimer;
+	base::Timer _writeRecentHashtagsTimer;
+	bool _recentHashtagsChanged = false;
 	bool _mapChanged = false;
 	bool _prefsChanged = false;
 	bool _locationsChanged = false;

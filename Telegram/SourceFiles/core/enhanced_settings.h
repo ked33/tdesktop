@@ -32,7 +32,7 @@ namespace EnhancedSettings {
 	inline constexpr auto kTrayIdleMemoryMinutesMaximum = 1440;
 	inline constexpr auto kHashtagAutocompleteLimitMinimum = 1;
 	inline constexpr auto kHashtagAutocompleteLimitDefault = 1000;
-	inline constexpr auto kHashtagAutocompleteLimitMaximum = 10000;
+	inline constexpr auto kHashtagAutocompleteLimitMaximum = 1000000;
 
 	inline constexpr auto kRecentChatsLimitMinimum = 1;
 	inline constexpr auto kRecentChatsLimitDefault = 50;

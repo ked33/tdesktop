@@ -2404,6 +2404,8 @@ PRIVATE
     storage/storage_folder_archive.h
     storage/storage_media_prepare.cpp
     storage/storage_media_prepare.h
+    storage/storage_recent_hashtags.cpp
+    storage/storage_recent_hashtags.h
     storage/storage_shared_media.cpp
     storage/storage_shared_media.h
     storage/storage_sparse_ids_list.cpp

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QtCore/QHash>
 #include <QtCore/QList>
 #include <QtCore/QPair>
 #include <QtCore/QString>
@@ -57,6 +58,10 @@ private:
 		QString key;
 		std::vector<Span> spans;
 	};
+	struct IndexEntry {
+		QVector<quint32> tags;
+		quint32 lastTag = 0xFFFFFFFFU;
+	};
 
 	[[nodiscard]] QString normalize(const QString &text) const;
 	[[nodiscard]] Entry prepare(const QString &tag) const;
@@ -67,6 +72,8 @@ private:
 
 	const Normalize _normalize;
 	std::vector<Entry> _entries;
+	QHash<quint64, IndexEntry> _index;
+	QHash<quint64, QVector<quint32>> _prefixIndex;
 	HashtagMatches _matches;
 	HashtagMatches _prefix;
 	HashtagMatches _infix;
