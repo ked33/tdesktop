@@ -132,6 +132,7 @@ HashtagSuggestions::Entry HashtagSuggestions::prepare(
 		return result;
 	}
 	result.spans.reserve(result.key.size());
+	result.key.clear();
 	for (auto i = 0; i < tag.size();) {
 		const auto length = (tag.at(i).isHighSurrogate()
 			&& i + 1 < tag.size()
@@ -141,6 +142,7 @@ HashtagSuggestions::Entry HashtagSuggestions::prepare(
 		if (piece.isEmpty() && !result.spans.empty()) {
 			result.spans.back().end = end;
 		}
+		result.key += piece;
 		for (auto j = 0; j < piece.size(); ++j) {
 			result.spans.push_back({ i, end });
 		}
@@ -263,7 +265,7 @@ const HashtagMatches &HashtagSuggestions::filter(
 	if (prefixCandidates) {
 		for (const auto i : *prefixCandidates) {
 			const auto &entry = _entries[i];
-			if (entry.key.startsWith(_query, Qt::CaseInsensitive)
+			if (entry.key.startsWith(_query, Qt::CaseSensitive)
 				&& entry.key.size() != _query.size()) {
 				_prefix.push_back(match(entry, 0, int(_query.size())));
 				if (_prefix.size() == limit) {
@@ -294,7 +296,7 @@ const HashtagMatches &HashtagSuggestions::filter(
 		const auto offset = int(entry.key.indexOf(
 			_query,
 			0,
-			Qt::CaseInsensitive));
+			Qt::CaseSensitive));
 		if (offset < 0 || entry.key.size() == _query.size()) {
 			continue;
 		} else if (offset > 0 && _infix.size() < limit - _prefix.size()) {
