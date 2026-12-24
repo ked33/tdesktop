@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/media/history_view_sticker_player.h"
 
 #include "core/file_location.h"
+#include "logs_media_load.h"
 
 namespace HistoryView {
 namespace {
@@ -76,16 +77,35 @@ WebmPlayer::WebmPlayer(
 void WebmPlayer::clipCallback(ClipNotification notification) {
 	switch (notification) {
 	case ClipNotification::Reinit: {
+		MEDIA_LOAD_DEBUG_LOG(("Sticker WebM: callback event=reinit reader=%1")
+			.arg(bool(_reader)));
 		if (_reader->state() == ::Media::Clip::State::Error) {
+			MEDIA_LOAD_DEBUG_LOG(("Sticker WebM: reader error state=%1 started=%2 ready=%3")
+				.arg(int(_reader->state()))
+				.arg(_reader->started())
+				.arg(_reader->ready()));
 			_reader.setBad();
 		} else if (_reader->ready() && !_reader->started()) {
 			_reader->start({ .frame = _size, .keepAlpha = true });
+			MEDIA_LOAD_DEBUG_LOG(("Sticker WebM: start requested size=%1x%2 readerSize=%3x%4 started=%5 state=%6")
+				.arg(_size.width())
+				.arg(_size.height())
+				.arg(_reader->width())
+				.arg(_reader->height())
+				.arg(_reader->started())
+				.arg(int(_reader->state())));
+		} else {
+			MEDIA_LOAD_DEBUG_LOG(("Sticker WebM: reinit state=%1 ready=%2 started=%3 size=%4x%5")
+				.arg(int(_reader->state()))
+				.arg(_reader->ready())
+				.arg(_reader->started())
+				.arg(_reader->width())
+				.arg(_reader->height()));
 		}
 	} break;
 
 	case ClipNotification::Repaint: break;
 	}
-
 	if (const auto onstack = _repaintCallback) {
 		onstack();
 	}
