@@ -42,15 +42,11 @@ QImage StickerAnimation::nextFrame() {
 		return {};
 	}
 	auto frame = _player->frame(_size, {}, false, crl::now(), false);
-	if (frame.image.isNull()) {
+	if (frame.image.isNull() || _frameIndex == frame.index) {
 		return {};
 	}
 	_frameNeedsMark = true;
-	const auto cacheKey = frame.image.cacheKey();
-	if (_frameCacheKey == cacheKey) {
-		return {};
-	}
-	_frameCacheKey = cacheKey;
+	_frameIndex = frame.index;
 	return std::move(frame.image);
 }
 
