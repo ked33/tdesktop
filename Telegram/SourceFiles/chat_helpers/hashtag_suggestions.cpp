@@ -200,9 +200,10 @@ const HashtagMatches &HashtagSuggestions::filter(
 				_prefixIndex[HashtagGramHash(key, 0, length)].push_back(
 					quint32(i));
 			}
-			for (auto length = 1;
-				length <= std::min(3, int(key.size()));
-				++length) {
+			for (auto length = 1; length <= 3; length += 2) {
+				if (length > key.size()) {
+					break;
+				}
 				for (auto offset = 0; offset + length <= key.size(); ++offset) {
 					auto &entry = _index[HashtagGramHash(
 						key,
@@ -234,12 +235,21 @@ const HashtagMatches &HashtagSuggestions::filter(
 		int(_query.size()));
 	auto prefixCandidates = static_cast<const QVector<quint32>*>(nullptr);
 	if (prefixSize <= 3) {
-		const auto prefix = _index.constFind(HashtagGramHash(
-			_query,
-			0,
-			prefixSize));
-		if (prefix != _index.cend()) {
-			prefixCandidates = &prefix->tags;
+		const auto prefixGramSize = (prefixSize == 2) ? 1 : prefixSize;
+		for (auto offset = 0;
+			offset + prefixGramSize <= prefixSize;
+			++offset) {
+			const auto prefix = _index.constFind(HashtagGramHash(
+				_query,
+				offset,
+				prefixGramSize));
+			if (prefix == _index.cend()) {
+				prefixCandidates = nullptr;
+				break;
+			} else if (!prefixCandidates
+				|| prefix->tags.size() < prefixCandidates->size()) {
+				prefixCandidates = &prefix->tags;
+			}
 		}
 	} else {
 		const auto prefix = _prefixIndex.constFind(HashtagGramHash(
@@ -264,7 +274,9 @@ const HashtagMatches &HashtagSuggestions::filter(
 		}
 	}
 	auto candidates = static_cast<const IndexEntry*>(nullptr);
-	const auto gramSize = std::min(3, int(_query.size()));
+	const auto gramSize = (std::min(3, int(_query.size())) == 2)
+		? 1
+		: std::min(3, int(_query.size()));
 	for (auto offset = 0; offset + gramSize <= _query.size(); ++offset) {
 		const auto i = _index.constFind(HashtagGramHash(
 			_query,
