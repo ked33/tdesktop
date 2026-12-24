@@ -584,6 +584,10 @@ void CheckUnicode() {
 		10);
 	if (sharpS.size() != 1
 		|| sharpS[0] != HashtagMatch{ u"Straße"_q, 4, 1 }) {
+		const auto foldedTag = u"Straße"_q.toCaseFolded().toUtf8();
+		const auto foldedQuery = u"SS"_q.toCaseFolded().toUtf8();
+		std::cerr << "case-fold tag=" << foldedTag.constData()
+			<< " query=" << foldedQuery.constData();
 		std::cerr << "case-fold match count=" << sharpS.size();
 		for (const auto &item : sharpS) {
 			std::cerr << " offset=" << item.offset
