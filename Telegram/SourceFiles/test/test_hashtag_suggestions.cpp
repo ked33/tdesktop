@@ -685,7 +685,7 @@ void CheckCacheAndBenchmark() {
 		const auto before = Normalizations;
 		timer.restart();
 		for (auto i = 0; i < 1000; ++i) {
-			Check(cache.filter(tags, u"caf"_q, count).size() == count,
+			Check(cache.filter(tags, u"caf"_q, count).size() == coldCount,
 				"same-query cache");
 		}
 		const auto cached = timer.nsecsElapsed() / 1000.;
