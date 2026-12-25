@@ -1629,11 +1629,12 @@ void FieldAutocomplete::Inner::mousePressEvent(QMouseEvent *e) {
 			&& (_mrows->empty()
 				? (_sel >= 0 && _sel < _hrows->size())
 				: isRemovableMentionRow(_sel))) {
-			auto writeRecent = false;
 			if (_mrows->empty()) {
 				const auto toRemove = _hrows->at(_sel).tag;
-				_session->local().readRecentHashtagsAndBots().remove(toRemove);
-				writeRecent = true;
+				auto &local = _session->local();
+				if (local.readRecentHashtagsAndBots().remove(toRemove)) {
+					local.writeRecentHashtagsAndBots();
+				}
 			} else {
 				const auto &row = _mrows->at(_sel);
 				switch (row.source) {
@@ -1646,9 +1647,6 @@ void FieldAutocomplete::Inner::mousePressEvent(QMouseEvent *e) {
 				case MentionRow::Source::MentionCandidate:
 					break;
 				}
-			}
-			if (writeRecent) {
-				_show->session().local().writeRecentHashtagsAndBots();
 			}
 			_parent->updateFiltered();
 

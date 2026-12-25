@@ -103,7 +103,7 @@ DeclareRefSetting(RecentStickerPack, RecentStickers);
 
 typedef QList<QPair<QString, ushort>> RecentHashtagPack;
 DeclareRefSetting(RecentHashtagPack, RecentWriteHashtags);
-DeclareSetting(RecentHashtagPack, RecentSearchHashtags);
+DeclareRefSetting(RecentHashtagPack, RecentSearchHashtags);
 
 DeclareSetting(bool, PasswordRecovered);
 
