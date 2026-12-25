@@ -60,7 +60,12 @@ QImage StickerAnimation::nextFrame() {
 	} else if (!_player->ready()) {
 		return {};
 	}
-	auto frame = _player->frame(_size, {}, false, crl::now(), false);
+	auto frame = _player->frame(
+		_size,
+		QColor(0, 0, 0, 0),
+		false,
+		crl::now(),
+		false);
 	if (frame.image.isNull()) {
 		return {};
 	}
