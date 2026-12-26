@@ -503,7 +503,7 @@ HistoryInner::HistoryInner(
 			&& !_selected.empty()) {
 			_selected.clear();
 		}
-		_widget->updateTopBarSelection();
+		_widget->updateTopBarSelection(!Ui::InFocusChain(_widget));
 		update();
 	}, lifetime());
 	session().data().newItemAdded(

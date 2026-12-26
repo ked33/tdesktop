@@ -1113,7 +1113,11 @@ void ListWidget::refreshRows(const Data::MessagesSlice &old) {
 		}
 	}
 	_viewsCapacity.clear();
-	refreshGlobalSelectedMessages(_dragSelection.action == DragSelectAction::None);
+	if (!_selected.empty()
+		|| session().data().globalSelectedMessagesCount() > 0) {
+		refreshGlobalSelectedMessages(
+			_dragSelection.action == DragSelectAction::None);
+	}
 
 	pruneAccessibilityIdentities();
 

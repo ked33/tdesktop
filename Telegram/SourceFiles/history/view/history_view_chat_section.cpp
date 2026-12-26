@@ -5698,7 +5698,8 @@ void ChatWidget::listSelectionChanged(SelectedItems &&items) {
 			&& Api::ClassifyMergeAlbumKind(message) != Api::MergeAlbumKind::Skip;
 	}
 	updateSelectionControls(summary);
-	if (!_inner->hasFocus() || !Ui::ScreenReaderModeActive()) {
+	if (Ui::InFocusChain(this)
+		&& (!_inner->hasFocus() || !Ui::ScreenReaderModeActive())) {
 		doSetInnerFocus();
 	}
 }
