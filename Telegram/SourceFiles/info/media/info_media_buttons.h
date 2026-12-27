@@ -28,9 +28,19 @@ namespace Window {
 class SessionNavigation;
 } // namespace Window
 
+namespace Info {
+class AbstractController;
+} // namespace Info
+
 namespace Info::Media {
 
 using Type = Storage::SharedMediaType;
+
+[[nodiscard]] bool HasCalendar(Type type);
+[[nodiscard]] Fn<void()> CalendarCallback(
+	not_null<AbstractController*> controller,
+	not_null<QWidget*> context,
+	Fn<void(MsgId)> jump);
 
 [[nodiscard]] tr::phrase<lngtag_count> MediaTextPhrase(Type type);
 

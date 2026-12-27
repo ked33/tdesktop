@@ -290,7 +290,12 @@ ChooseDateTimeBoxDescriptor ChooseDateTimeBox(
 	const auto calendar
 		= content->lifetime().make_state<base::weak_qptr<CalendarBox>>();
 	const auto calendarStyle = args.style.calendarStyle;
-	const auto dynamicImageForDate = std::move(args.dynamicImageForDate);
+	auto loadDays = CalendarDaysLoader();
+	if (auto images = std::move(args.dynamicImageForDate)) {
+		loadDays = [=](QDate date, CalendarImageSetter set, Fn<void(bool)>) {
+			images(date, std::move(set));
+		};
+	}
 	state->day->focusedChanges(
 	) | rpl::on_next([=](bool focused) {
 		if (*calendar || !focused) {
@@ -309,7 +314,7 @@ ChooseDateTimeBoxDescriptor ChooseDateTimeBox(
 				.minDate = minDate(),
 				.maxDate = maxDate(),
 				.stColors = *calendarStyle,
-				.dynamicImageForDate = dynamicImageForDate,
+				.loadDays = loadDays,
 			}));
 		(*calendar)->boxClosing(
 		) | rpl::on_next(crl::guard(state->time, [=] {

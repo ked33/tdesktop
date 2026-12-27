@@ -19,6 +19,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_session.h"
 #include "data/data_stories_ids.h"
 #include "data/data_user.h"
+#include "dialogs/dialogs_key.h"
 #include "history/view/history_view_chat_section.h"
 #include "history/history.h"
 #include "info/peer_gifts/info_peer_gifts_widget.h"
@@ -98,6 +99,38 @@ void AddContextMenuToButton(
 }
 
 } // namespace
+
+bool HasCalendar(Type type) {
+	return (type == Type::Photo)
+		|| (type == Type::Video)
+		|| (type == Type::PhotoVideo);
+}
+
+Fn<void()> CalendarCallback(
+		not_null<AbstractController*> controller,
+		not_null<QWidget*> context,
+		Fn<void(MsgId)> jump) {
+	const auto type = controller->section().mediaType();
+	const auto peer = controller->key().peer();
+	if (!HasCalendar(type) || !peer) {
+		return nullptr;
+	}
+	const auto window = controller->parentController();
+	return crl::guard(context, [=] {
+		window->showCalendar({
+			.chat = Dialogs::Key(peer->owner().history(peer)),
+			.date = QDate::currentDate(),
+			.mediaPhoto = (type != Type::Video),
+			.mediaVideo = (type != Type::Photo),
+			.customJump = crl::guard(context, [=](
+					FullMsgId id,
+					Fn<void()> close) {
+				jump(id.msg);
+				close();
+			}),
+		});
+	});
+}
 
 tr::phrase<lngtag_count> MediaTextPhrase(Type type) {
 	switch (type) {

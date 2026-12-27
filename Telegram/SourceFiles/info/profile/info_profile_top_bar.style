@@ -37,6 +37,11 @@ infoLayerTopBarBlackMenu: IconButton(infoLayerTopBarMenu) {
 	iconOver: icon {{ "title_menu_dots", windowBoldFg }};
 	ripple: universalRippleAnimation;
 }
+infoTopBarBlackCalendar: IconButton(infoTopBarCalendar) {
+	icon: icon {{ "menu/calendar", windowBoldFg }};
+	iconOver: icon {{ "menu/calendar", windowBoldFg }};
+	ripple: universalRippleAnimation;
+}
 infoTopBarBlackSearch: IconButton(infoTopBarSearch) {
 	icon: icon {{ "top_bar_search", windowBoldFg }};
 	iconOver: icon {{ "top_bar_search", windowBoldFg }};

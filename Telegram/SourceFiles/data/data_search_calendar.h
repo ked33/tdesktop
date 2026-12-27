@@ -7,8 +7,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "base/flat_set.h"
 #include "mtproto/sender.h"
 #include "storage/storage_shared_media.h"
+
+#include <QtCore/QDate>
 
 class DocumentData;
 class PhotoData;
@@ -50,9 +53,13 @@ public:
 		PeerId peerId,
 		Storage::SharedMediaType type);
 
-	void monthThumbnails(
-		TimeId date,
-		Fn<void(std::vector<DayThumbnail>)> onFinish);
+	using MonthsCallback = Fn<void(std::optional<std::vector<QDate>>)>;
+	using DaysCallback = Fn<void(std::vector<DayThumbnail>, bool)>;
+
+	void filterMediaDates(QDate first, QDate last);
+	void availableMonths(MonthsCallback done);
+	void cancelMonthsRequest();
+	void monthThumbnails(TimeId date, DaysCallback onFinish);
 
 	[[nodiscard]] std::optional<MsgId> resolveMsgIdByDate(TimeId date) const;
 
@@ -82,7 +89,7 @@ private:
 
 	struct MonthData {
 		std::vector<MonthDay> cache;
-		std::vector<Fn<void(std::vector<DayThumbnail>)>> callbacks;
+		std::vector<DaysCallback> callbacks;
 		mtpRequestId requestId = 0;
 		MonthState state;
 		bool loaded = false;
@@ -106,7 +113,10 @@ private:
 		const base::flat_map<TimeId, MonthDay> &dayMedia,
 		TimeId offsetDate,
 		bool noMoreData);
-	void finishMonth(MonthData &data);
+	void finishMonth(MonthData &data, bool success = true);
+	void indexMonths(
+		const std::vector<CalendarPeriod> &periods,
+		MonthState next);
 	void performMonthRequest(const MonthKey &key);
 	void processMonthData(
 		const MonthKey &key,
@@ -119,6 +129,12 @@ private:
 	const not_null<Main::Session*> _session;
 	const PeerId _peerId;
 	const Storage::SharedMediaType _type;
+
+	QDate _firstDay;
+	QDate _lastDay;
+	MonthState _monthsOffset;
+	base::flat_set<QDate> _mediaMonths;
+	mtpRequestId _monthsRequestId = 0;
 
 	MTP::Sender _api;
 

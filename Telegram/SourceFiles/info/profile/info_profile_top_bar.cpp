@@ -28,6 +28,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "calls/calls_instance.h"
 #include "chat_helpers/stickers_lottie.h"
 #include "core/application.h"
+#include "core/enhanced_settings.h"
 #include "core/shortcuts.h"
 #include "data/components/recent_shared_media_gifts.h"
 #include "data/stickers/data_custom_emoji.h"
@@ -2186,14 +2187,14 @@ int TopBar::calculateRightButtonsWidth() const {
 	if (_close) {
 		width += _close->width();
 	}
-	if (_tabMenuToggle && _tabMenuToggle->toggled()) {
-		width += _tabMenuToggle->width();
-	}
-	if (_tabSearchToggle && _tabSearchToggle->toggled()) {
-		width += _tabSearchToggle->width();
-	}
-	if (_tabGroupToggle && _tabGroupToggle->toggled()) {
-		width += _tabGroupToggle->width();
+	for (const auto toggle : {
+			_tabMenuToggle.get(),
+			_tabCalendarToggle.get(),
+			_tabSearchToggle.get(),
+			_tabGroupToggle.get() }) {
+		if (toggle && toggle->toggled()) {
+			width += toggle->width();
+		}
 	}
 	return width;
 }
@@ -2439,6 +2440,10 @@ void TopBar::updateStatusPosition(float64 progressCurrent) {
 void TopBar::bindActiveTab(
 		rpl::producer<TabTopBarBindings> bindings,
 		rpl::producer<bool> docked) {
+	EnhancedSettings::MediaCalendarChanges(
+	) | rpl::on_next([=] {
+		updateTabSwapVisibility();
+	}, lifetime());
 	_tabsDocked = std::move(docked);
 	_tabsDocked.changes(
 	) | rpl::on_next([=] {
@@ -2481,6 +2486,7 @@ void TopBar::applyTabBindings(TabTopBarBindings &&bindings) {
 		refreshTabSubtitle();
 	}
 	_tabSelectionAction = std::move(bindings.selectionAction);
+	_tabShowCalendar = std::move(bindings.showCalendar);
 	_tabFillMenu = std::move(bindings.fillMenu);
 	if (bindings.selectedItems) {
 		std::move(
@@ -2904,6 +2910,16 @@ void TopBar::updateTabSwapVisibility() {
 			togglesChanged = true;
 		}
 	}
+	if (_tabCalendarToggle) {
+		const auto shown = swap
+			&& !_tabSearchShown
+			&& _tabShowCalendar
+			&& EnhancedSettings::MediaCalendarEnabled();
+		if (_tabCalendarToggle->toggled() != shown) {
+			_tabCalendarToggle->toggle(shown, anim::type::normal);
+			togglesChanged = true;
+		}
+	}
 	if (_tabSearchToggle) {
 		const auto shown = swap
 			&& !_tabSearchShown
@@ -2961,17 +2977,15 @@ void TopBar::updateRightButtonsPosition() {
 		_close->moveToRight(right, 0);
 		right += _close->width();
 	}
-	if (_tabMenuToggle && _tabMenuToggle->toggled()) {
-		_tabMenuToggle->moveToRight(right, 0);
-		right += _tabMenuToggle->width();
-	}
-	if (_tabSearchToggle && _tabSearchToggle->toggled()) {
-		_tabSearchToggle->moveToRight(right, 0);
-		right += _tabSearchToggle->width();
-	}
-	if (_tabGroupToggle && _tabGroupToggle->toggled()) {
-		_tabGroupToggle->moveToRight(right, 0);
-		right += _tabGroupToggle->width();
+	for (const auto toggle : {
+			_tabMenuToggle.get(),
+			_tabCalendarToggle.get(),
+			_tabSearchToggle.get(),
+			_tabGroupToggle.get() }) {
+		if (toggle && toggle->toggled()) {
+			toggle->moveToRight(right, 0);
+			right += toggle->width();
+		}
 	}
 }
 
@@ -3266,45 +3280,41 @@ void TopBar::setupButtons(
 			}, _close->lifetime());
 		}
 
-		_tabMenuToggle = base::make_unique_q<Ui::FadeWrap<Ui::IconButton>>(
-			this,
-			object_ptr<BackdropIconButton>(
+		const auto makeToggle = [&](const style::IconButton &style) {
+			auto result = base::make_unique_q<Ui::FadeWrap<Ui::IconButton>>(
 				this,
-				st::infoTopBarBlackMenu),
-			st::infoTopBarScale);
-		_tabMenuToggle->QWidget::show();
-		_tabMenuToggle->setDuration(st::infoTopBarDuration);
-		_tabMenuToggle->toggle(false, anim::type::instant);
+				object_ptr<BackdropIconButton>(this, style),
+				st::infoTopBarScale);
+			result->QWidget::show();
+			result->setDuration(st::infoTopBarDuration);
+			result->toggle(false, anim::type::instant);
+			return result;
+		};
+		_tabMenuToggle = makeToggle(st::infoTopBarBlackMenu);
 		_tabMenuToggle->entity()->setAccessibleName(
 			tr::lng_profile_action_short_more(tr::now));
 		_tabMenuToggle->entity()->addClickHandler([=] {
 			showTopBarMenu(controller, false);
 		});
 
-		_tabSearchToggle = base::make_unique_q<Ui::FadeWrap<Ui::IconButton>>(
-			this,
-			object_ptr<BackdropIconButton>(
-				this,
-				st::infoTopBarBlackSearch),
-			st::infoTopBarScale);
-		_tabSearchToggle->QWidget::show();
-		_tabSearchToggle->setDuration(st::infoTopBarDuration);
-		_tabSearchToggle->toggle(false, anim::type::instant);
+		_tabCalendarToggle = makeToggle(st::infoTopBarBlackCalendar);
+		const auto calendar = _tabCalendarToggle->entity();
+		calendar->setAccessibleName(tr::lng_calendar(tr::now));
+		calendar->setToolTip(tr::lng_calendar(tr::now));
+		calendar->addClickHandler([=] {
+			if (_tabShowCalendar) {
+				_tabShowCalendar();
+			}
+		});
+
+		_tabSearchToggle = makeToggle(st::infoTopBarBlackSearch);
 		_tabSearchToggle->entity()->setAccessibleName(
 			tr::lng_dlg_filter(tr::now));
 		_tabSearchToggle->entity()->addClickHandler([=] {
 			showTabSearch();
 		});
 
-		_tabGroupToggle = base::make_unique_q<Ui::FadeWrap<Ui::IconButton>>(
-			this,
-			object_ptr<BackdropIconButton>(
-				this,
-				st::infoTopBarBlackGroup),
-			st::infoTopBarScale);
-		_tabGroupToggle->QWidget::show();
-		_tabGroupToggle->setDuration(st::infoTopBarDuration);
-		_tabGroupToggle->toggle(false, anim::type::instant);
+		_tabGroupToggle = makeToggle(st::infoTopBarBlackGroup);
 		_tabGroupToggle->entity()->setAccessibleName(
 			tr::lng_profile_participants_section(tr::now));
 		_tabGroupToggle->entity()->addClickHandler([=] {
@@ -3349,6 +3359,7 @@ void TopBar::updateButtonsColorOverride() {
 	apply(_back ? _back->entity() : nullptr);
 	apply(_close.get());
 	apply(_tabMenuToggle ? _tabMenuToggle->entity() : nullptr);
+	apply(_tabCalendarToggle ? _tabCalendarToggle->entity() : nullptr);
 	apply(_tabSearchToggle ? _tabSearchToggle->entity() : nullptr);
 	apply(_tabGroupToggle ? _tabGroupToggle->entity() : nullptr);
 }

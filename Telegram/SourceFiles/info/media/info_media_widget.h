@@ -124,6 +124,7 @@ public:
 	rpl::producer<SelectedItems> selectedListValue() const override;
 	void selectionAction(SelectionAction action) override;
 
+	[[nodiscard]] Fn<void()> calendarCallback() const;
 	void fillTopBarMenu(const Ui::Menu::MenuCallback &addAction) override;
 	bool processZoomKey(not_null<QKeyEvent*> e) override;
 

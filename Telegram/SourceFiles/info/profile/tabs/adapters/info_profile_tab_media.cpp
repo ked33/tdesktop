@@ -12,7 +12,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_peer.h"
 #include "data/data_saved_sublist.h"
 #include "data/data_session.h"
-#include "dialogs/dialogs_key.h"
 #include "history/history.h"
 #include "info/media/info_media_buttons.h"
 #include "info/media/info_media_empty_widget.h"
@@ -43,12 +42,6 @@ base::options::toggle MediaTabsExpandedOption({
 	.description = "Show separate photo and video tabs in profiles instead "
 		"of a single combined media tab.",
 });
-
-[[nodiscard]] bool MediaTabGrid(SharedMediaType type) {
-	return (type == SharedMediaType::Photo)
-		|| (type == SharedMediaType::Video)
-		|| (type == SharedMediaType::PhotoVideo);
-}
 
 [[nodiscard]] bool MediaTabSearchable(SharedMediaType type) {
 	return (type == SharedMediaType::File)
@@ -164,13 +157,15 @@ public:
 					? phrase(tr::now, lt_count, count)
 					: QString() };
 			}),
-			.fillMenu = (MediaTabGrid(_type) || Media::HasVoiceFilter(_type)
+			.fillMenu = (Media::HasCalendar(_type)
+				|| Media::HasVoiceFilter(_type)
 				? Fn<void(const Ui::Menu::MenuCallback&)>(crl::guard(
 					base::make_weak(_list),
 					[this](const Ui::Menu::MenuCallback &addAction) {
 						fillMenu(addAction);
 					}))
 				: nullptr),
+			.showCalendar = calendarCallback(),
 			.selectedItems = _list->selectedListValue(),
 			.searchEnabledByContent = rpl::single(
 				MediaTabSearchable(_type)),
@@ -239,6 +234,13 @@ private:
 		}
 	}
 
+	[[nodiscard]] Fn<void()> calendarCallback() {
+		return Media::CalendarCallback(
+			&_subController,
+			_list,
+			[list = _list](MsgId id) { list->jumpToMessage(id); });
+	}
+
 	void fillMenu(const Ui::Menu::MenuCallback &addAction) {
 		if (Media::HasVoiceFilter(_type)) {
 			Media::FillVoiceFilterMenu(
@@ -248,7 +250,7 @@ private:
 					_subController.setMediaSourceType(type);
 				});
 			return;
-		} else if (!MediaTabGrid(_type)) {
+		} else if (!Media::HasCalendar(_type)) {
 			return;
 		}
 		const auto list = _list;
@@ -262,23 +264,10 @@ private:
 				list->zoomOut();
 			}, &st::menuIconZoomOut);
 		}
-		const auto type = _type;
-		const auto peer = _context.peer;
-		const auto controller = _subController.parentController();
-		addAction(tr::lng_calendar(tr::now), [=] {
-			controller->showCalendar({
-				.chat = Dialogs::Key(peer->owner().history(peer)),
-				.date = QDate::currentDate(),
-				.mediaPhoto = (type != SharedMediaType::Video),
-				.mediaVideo = (type != SharedMediaType::Photo),
-				.customJump = crl::guard(
-					base::make_weak(list),
-					[=](FullMsgId id, Fn<void()> close) {
-						list->jumpToMessage(id.msg);
-						close();
-					}),
-			});
-		}, &st::menuIconSchedule);
+		addAction(
+			tr::lng_calendar(tr::now),
+			calendarCallback(),
+			&st::menuIconSchedule);
 	}
 
 	const MediaTabContext _context;

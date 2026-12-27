@@ -19,6 +19,7 @@ struct TabTopBarBindings {
 	rpl::producer<TextWithEntities> title;
 	rpl::producer<TextWithEntities> subtitle;
 	Fn<void(const Ui::Menu::MenuCallback&)> fillMenu;
+	Fn<void()> showCalendar;
 	rpl::producer<SelectedItems> selectedItems;
 	rpl::producer<bool> searchEnabledByContent;
 	Fn<void(SelectionAction)> selectionAction;

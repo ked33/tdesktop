@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_session.h"
 #include "data/data_user.h"
 #include "history/history.h"
+#include "info/media/info_media_buttons.h"
 #include "info/media/info_media_inner_widget.h"
 #include "info/media/info_media_voice_filter.h"
 #include "info/info_controller.h"
@@ -153,6 +154,12 @@ void Widget::selectionAction(SelectionAction action) {
 	_inner->selectionAction(action);
 }
 
+Fn<void()> Widget::calendarCallback() const {
+	return CalendarCallback(controller(), _inner, [inner = _inner](MsgId id) {
+		inner->jumpToMessage(id);
+	});
+}
+
 void Widget::fillTopBarMenu(const Ui::Menu::MenuCallback &addAction) {
 	const auto type = controller()->section().mediaType();
 	if (HasVoiceFilter(type)) {
@@ -163,9 +170,9 @@ void Widget::fillTopBarMenu(const Ui::Menu::MenuCallback &addAction) {
 				controller()->setMediaSourceType(sourceType);
 			});
 		return;
-	} else if (type != Type::Photo
-		&& type != Type::Video
-		&& type != Type::PhotoVideo) {
+	}
+	const auto calendar = calendarCallback();
+	if (!calendar) {
 		return;
 	}
 	if (_inner->canZoomIn()) {
@@ -178,20 +185,7 @@ void Widget::fillTopBarMenu(const Ui::Menu::MenuCallback &addAction) {
 			_inner->zoomOut();
 		}, &st::menuIconZoomOut);
 	}
-	addAction(tr::lng_calendar(tr::now), [=] {
-		controller()->parentController()->showCalendar({
-			.chat = Dialogs::Key(
-				controller()->session().data().history(
-					controller()->key().peer())),
-			.date = QDate::currentDate(),
-			.mediaPhoto = (type != Type::Video),
-			.mediaVideo = (type != Type::Photo),
-			.customJump = [=](FullMsgId id, Fn<void()> close) {
-				_inner->jumpToMessage(id.msg);
-				close();
-			},
-		});
-	}, &st::menuIconSchedule);
+	addAction(tr::lng_calendar(tr::now), calendar, &st::menuIconSchedule);
 }
 
 bool Widget::processZoomKey(not_null<QKeyEvent*> e) {

@@ -50,6 +50,9 @@ namespace EnhancedSettings {
 
 	[[nodiscard]] int MessageEmojiSize();
 	[[nodiscard]] int MessageStickerSize();
+	[[nodiscard]] bool MediaCalendarEnabled();
+	[[nodiscard]] rpl::producer<bool> MediaCalendarChanges();
+	void SetMediaCalendarEnabled(bool enabled);
 	[[nodiscard]] bool ImageFilePreviewEnabled();
 	void SetImageFilePreviewEnabled(bool enabled);
 	[[nodiscard]] Storage::MediaPreviewLimits MediaPreviewDownloadLimits();

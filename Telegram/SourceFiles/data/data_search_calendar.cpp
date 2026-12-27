@@ -27,6 +27,29 @@ namespace {
 		QDateTime(base::unixtime::parse(date).date(), QTime()));
 }
 
+[[nodiscard]] TimeId MonthEnd(QDate month) {
+	return base::unixtime::serialize(QDateTime(
+		month.addMonths(1).addDays(-1),
+		QTime(23, 59, 59)));
+}
+
+[[nodiscard]] std::vector<CalendarPeriod> ReadPeriods(
+		const MTPmessages_SearchResultsCalendar &result) {
+	const auto &fields = result.data();
+	auto periods = std::vector<CalendarPeriod>();
+	periods.reserve(fields.vperiods().v.size());
+	for (const auto &period : fields.vperiods().v) {
+		const auto &periodFields = period.data();
+		periods.push_back(CalendarPeriod{
+			.date = periodFields.vdate().v,
+			.minMsgId = periodFields.vmin_msg_id().v,
+			.maxMsgId = periodFields.vmax_msg_id().v,
+			.count = periodFields.vcount().v,
+		});
+	}
+	return periods;
+}
+
 } // namespace
 
 SearchCalendarController::SearchCalendarController(
@@ -39,9 +62,65 @@ SearchCalendarController::SearchCalendarController(
 , _api(&session->mtp()) {
 }
 
+void SearchCalendarController::filterMediaDates(QDate first, QDate last) {
+	_firstDay = first;
+	_lastDay = last;
+	_monthsOffset.offsetDate = MonthEnd(QDate(last.year(), last.month(), 1));
+}
+
+void SearchCalendarController::cancelMonthsRequest() {
+	if (_monthsRequestId) {
+		_api.request(base::take(_monthsRequestId)).cancel();
+	}
+}
+
+void SearchCalendarController::indexMonths(
+		const std::vector<CalendarPeriod> &periods,
+		MonthState next) {
+	for (const auto &period : periods) {
+		const auto date = base::unixtime::parse(period.date).date();
+		if (period.maxMsgId && period.count > 0
+			&& date >= _firstDay && date <= _lastDay) {
+			_mediaMonths.emplace(QDate(date.year(), date.month(), 1));
+		}
+	}
+	const auto finished = !next.offsetId
+		|| (next.offsetId == _monthsOffset.offsetId
+			&& next.offsetDate == _monthsOffset.offsetDate)
+		|| base::unixtime::parse(next.offsetDate).date() < _firstDay;
+	_monthsOffset = finished ? MonthState() : next;
+}
+
+void SearchCalendarController::availableMonths(MonthsCallback done) {
+	if (!_monthsOffset.offsetDate) {
+		done(std::vector<QDate>(begin(_mediaMonths), end(_mediaMonths)));
+		return;
+	}
+	const auto peer = _session->data().peer(_peerId);
+	_monthsRequestId = _api.request(MTPmessages_GetSearchResultsCalendar(
+		MTP_flags(0),
+		peer->input(),
+		MTPInputPeer(),
+		PrepareSearchFilter(_type),
+		MTP_int(_monthsOffset.offsetId),
+		MTP_int(_monthsOffset.offsetDate)
+	)).done([=](const MTPmessages_SearchResultsCalendar &result) {
+		_monthsRequestId = 0;
+		const auto &fields = result.data();
+		indexMonths(ReadPeriods(result), {
+			.offsetId = fields.vmin_msg_id().v,
+			.offsetDate = fields.vmin_date().v,
+		});
+		availableMonths(done);
+	}).fail([=] {
+		_monthsRequestId = 0;
+		done(std::nullopt);
+	}).send();
+}
+
 void SearchCalendarController::monthThumbnails(
 		TimeId date,
-		Fn<void(std::vector<DayThumbnail>)> onFinish) {
+		DaysCallback onFinish) {
 	const auto parsed = base::unixtime::parse(date).date();
 	const auto key = MonthKey{
 		.peerId = _peerId,
@@ -51,7 +130,7 @@ void SearchCalendarController::monthThumbnails(
 
 	if (const auto it = _months.find(key); it != _months.end()) {
 		if (it->second.loaded) {
-			onFinish(thumbnails(it->second));
+			onFinish(thumbnails(it->second), true);
 			return;
 		}
 	}
@@ -102,9 +181,7 @@ void SearchCalendarController::performMonthRequest(const MonthKey &key) {
 	const auto filter = PrepareSearchFilter(_type);
 
 	const auto month = QDate(key.year, key.month, 1);
-	const auto endDate = base::unixtime::serialize(QDateTime(
-		month.addMonths(1).addDays(-1),
-		QTime(23, 59, 59)));
+	const auto endDate = MonthEnd(month);
 
 	auto &data = _months[key];
 	const auto usedDate = data.state.offsetDate
@@ -136,22 +213,17 @@ void SearchCalendarController::performMonthRequest(const MonthKey &key) {
 				FullMsgId(key.peerId, IdFromMessage(message)));
 		}
 
-		auto periods = std::vector<CalendarPeriod>();
-		periods.reserve(fields.vperiods().v.size());
-		for (const auto &period : fields.vperiods().v) {
-			const auto &periodFields = period.data();
-			periods.push_back(CalendarPeriod{
-				.date = periodFields.vdate().v,
-				.minMsgId = periodFields.vmin_msg_id().v,
-				.maxMsgId = periodFields.vmax_msg_id().v,
-				.count = periodFields.vcount().v,
-			});
-		}
-
+		const auto periods = ReadPeriods(result);
 		const auto prevOffsetId = data.state.offsetId;
 		const auto prevOffsetDate = data.state.offsetDate;
 		data.state.offsetId = fields.vmin_msg_id().v;
 		data.state.offsetDate = fields.vmin_date().v;
+
+		if (!_monthsRequestId
+			&& _monthsOffset.offsetDate == usedDate
+			&& _monthsOffset.offsetId == prevOffsetId) {
+			indexMonths(periods, data.state);
+		}
 
 		const auto noMoreData = !data.state.offsetId
 			|| (prevOffsetId == data.state.offsetId
@@ -167,7 +239,7 @@ void SearchCalendarController::performMonthRequest(const MonthKey &key) {
 	}).fail([=] {
 		auto &data = _months[key];
 		data.requestId = 0;
-		finishMonth(data);
+		finishMonth(data, false);
 		sendDeferredRequests();
 	}).send();
 }
@@ -217,6 +289,8 @@ void SearchCalendarController::fillMonth(
 	for (const auto &period : periods) {
 		const auto parsed = base::unixtime::parse(period.date).date();
 		if (!period.maxMsgId
+			|| (_firstDay.isValid()
+				&& (period.count <= 0 || parsed < _firstDay || parsed > _lastDay))
 			|| parsed.year() != key.year
 			|| parsed.month() != key.month) {
 			continue;
@@ -226,11 +300,11 @@ void SearchCalendarController::fillMonth(
 			continue;
 		}
 		const auto i = dayMedia.find(dayStart);
-		if (i == dayMedia.end()) {
+		if (i == dayMedia.end() && !_firstDay.isValid()) {
 			continue;
 		}
 		seenDays.emplace(dayStart);
-		auto day = i->second;
+		auto day = (i != dayMedia.end()) ? i->second : MonthDay();
 		day.date = dayStart;
 		day.msgId = period.maxMsgId;
 		data.cache.push_back(day);
@@ -310,7 +384,9 @@ std::vector<DayThumbnail> SearchCalendarController::thumbnails(
 	for (const auto &day : data.cache) {
 		auto image = day.photo
 			? Ui::MakePhotoThumbnail(day.photo, day.origin, true)
-			: Ui::MakeDocumentThumbnail(day.document, day.origin, true);
+			: day.document
+			? Ui::MakeDocumentThumbnail(day.document, day.origin, true)
+			: nullptr;
 		result.push_back({
 			.date = day.date,
 			.image = std::move(image),
@@ -320,15 +396,15 @@ std::vector<DayThumbnail> SearchCalendarController::thumbnails(
 	return result;
 }
 
-void SearchCalendarController::finishMonth(MonthData &data) {
-	data.loaded = true;
+void SearchCalendarController::finishMonth(MonthData &data, bool success) {
+	data.loaded = success || !_firstDay.isValid();
 	auto callbacks = base::take(data.callbacks);
 	if (callbacks.empty()) {
 		return;
 	}
 	const auto list = thumbnails(data);
 	for (const auto &callback : callbacks) {
-		callback(list);
+		callback(list, success);
 	}
 }
 

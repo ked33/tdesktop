@@ -3255,17 +3255,16 @@ void SessionController::showCalendar(ShowCalendarDescriptor &&descriptor) {
 			button->setPointerCursor(false);
 		}
 	};
-	struct SearchCalendarResult {
-		Fn<void(QDate, Ui::CalendarImageSetter)> factory;
-		Fn<void(const QDate &, Fn<void()>)> customJump;
-	};
-	const auto searchCalendarResult = [&]() -> SearchCalendarResult {
-		using Factory = Fn<void(QDate, Ui::CalendarImageSetter)>;
-		using CustomJump = Fn<void(const QDate &, Fn<void()>)>;
-		const auto hasMediaFilter = descriptor.mediaPhoto || descriptor.mediaVideo;
-		if (!hasMediaFilter && (topic || sublist)) {
-			return {};
-		}
+	const auto hasMediaFilter = descriptor.mediaPhoto || descriptor.mediaVideo;
+	const auto mediaJump = hasMediaFilter && performJump;
+	const auto filterMedia = mediaJump && EnhancedSettings::MediaCalendarEnabled();
+	const auto lastDate = (filterMedia && !maxPeerDate.isValid())
+		? QDate::currentDate()
+		: maxPeerDate;
+	auto loadDays = Ui::CalendarDaysLoader();
+	auto loadMonths = Ui::CalendarMonthsLoader();
+	auto customJump = Ui::JumpCallback();
+	if (hasMediaFilter || (!topic && !sublist)) {
 		const auto search = std::make_shared<Api::SearchCalendarController>(
 			&session(),
 			history->peer->id,
@@ -3274,19 +3273,31 @@ void SessionController::showCalendar(ShowCalendarDescriptor &&descriptor) {
 				: descriptor.mediaPhoto
 				? Storage::SharedMediaType::Photo
 				: Storage::SharedMediaType::Video);
-		const auto factory = [=](QDate date, Ui::CalendarImageSetter set) {
+		if (filterMedia) {
+			search->filterMediaDates(minPeerDate, lastDate);
+			loadMonths = [=](Ui::CalendarMonthsCallback done) {
+				search->availableMonths(std::move(done));
+				return rpl::lifetime([=] { search->cancelMonthsRequest(); });
+			};
+		}
+		loadDays = [=](
+				QDate date,
+				Ui::CalendarImageSetter set,
+				Fn<void(bool)> done) {
 			search->monthThumbnails(
 				base::unixtime::serialize(QDateTime(date, QTime())),
-				[=](const std::vector<Api::DayThumbnail> &thumbnails) {
+				[=](
+						const std::vector<Api::DayThumbnail> &thumbnails,
+						bool success) {
 					for (const auto &thumb : thumbnails) {
 						set(
 							base::unixtime::parse(thumb.date).date(),
 							thumb.image);
 					}
+					done(success);
 				});
 		};
-		auto customJump = CustomJump(nullptr);
-		if (hasMediaFilter && performJump) {
+		if (mediaJump) {
 			customJump = [=](const QDate &d, Fn<void()> close) {
 				const auto date = base::unixtime::serialize(
 					QDateTime(d, QTime()));
@@ -3295,8 +3306,7 @@ void SessionController::showCalendar(ShowCalendarDescriptor &&descriptor) {
 				}
 			};
 		}
-		return { Factory(factory), std::move(customJump) };
-	}();
+	}
 	const auto weak = base::make_weak(this);
 	const auto weakThread = base::make_weak(chat.thread());
 	const auto jump = [=](const QDate &date, Fn<void()> close) {
@@ -3322,19 +3332,17 @@ void SessionController::showCalendar(ShowCalendarDescriptor &&descriptor) {
 			session().api().resolveJumpToDate(chat, date, open);
 		}
 	};
-	const auto requireImage = !!searchCalendarResult.customJump;
 	show(Box<Ui::CalendarBox>(Ui::CalendarBoxArgs{
-		.month = highlighted,
+		.month = filterMedia ? std::min(highlighted, lastDate) : highlighted,
 		.highlighted = highlighted,
-		.callback = searchCalendarResult.customJump
-			? std::move(searchCalendarResult.customJump)
-			: jump,
+		.callback = customJump ? std::move(customJump) : jump,
 		.minDate = minPeerDate,
-		.maxDate = maxPeerDate,
-		.allowsSelection = history->peer->isUser(),
+		.maxDate = lastDate,
+		.allowsSelection = !filterMedia && history->peer->isUser(),
 		.selectionChanged = selectionChanged,
-		.dynamicImageForDate = std::move(searchCalendarResult.factory),
-		.requireImage = requireImage,
+		.loadDays = std::move(loadDays),
+		.loadMonths = std::move(loadMonths),
+		.requireImage = mediaJump,
 	}));
 }
 

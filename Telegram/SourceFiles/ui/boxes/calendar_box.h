@@ -32,6 +32,9 @@ class CalendarBox;
 class DynamicImage;
 
 using CalendarImageSetter = Fn<void(QDate, std::shared_ptr<DynamicImage>)>;
+using CalendarDaysLoader = Fn<void(QDate, CalendarImageSetter, Fn<void(bool)>)>;
+using CalendarMonthsCallback = Fn<void(std::optional<std::vector<QDate>>)>;
+using CalendarMonthsLoader = Fn<rpl::lifetime(CalendarMonthsCallback)>;
 using JumpCallback = Fn<void(QDate date, Fn<void()> close)>;
 
 struct CalendarBoxArgs {
@@ -50,7 +53,8 @@ struct CalendarBoxArgs {
 		not_null<Ui::CalendarBox*>,
 		std::optional<int>)> selectionChanged;
 	const style::CalendarColors &stColors = st::defaultCalendarColors;
-	Fn<void(QDate, CalendarImageSetter)> dynamicImageForDate;
+	CalendarDaysLoader loadDays;
+	CalendarMonthsLoader loadMonths;
 	bool requireImage = false;
 };
 

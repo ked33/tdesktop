@@ -8,7 +8,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/boxes/calendar_box.h"
 
 #include "base/flat_map.h"
-#include "base/flat_set.h"
 #include "lang/lang_keys.h"
 #include "ui/chat/chat_style.h"
 #include "ui/effects/animations.h"
@@ -51,17 +50,20 @@ constexpr auto kJumpDelay = 2 * crl::time(1000);
 		langMonthOfYearFull(month.month(), month.year()));
 }
 
-void FillMonthYearPicker(
-		not_null<GenericBox*> box,
-		QDate current,
-		QDate minDate,
-		QDate maxDate,
-		const style::CalendarSizes &st,
-		Fn<void(QDate)> done) {
-	box->setWidth(st::boxWideWidth);
-	const auto content = box->addRow(
-		object_ptr<FixedHeightWidget>(box, st::settingsWorkingHoursPicker));
+[[nodiscard]] int ClosestIndex(const std::vector<int> &items, int value) {
+	const auto i = std::lower_bound(begin(items), end(items), value);
+	const auto index = int(i - begin(items));
+	return (index && (i == end(items) || value - *(i - 1) <= *i - value))
+		? (index - 1)
+		: index;
+}
 
+void SetupMonthYearPickers(
+		not_null<GenericBox*> box,
+		not_null<FixedHeightWidget*> content,
+		QDate current,
+		const std::vector<QDate> &dates,
+		Fn<void(QDate)> done) {
 	const auto font = st::boxTextFont;
 	const auto itemHeight = st::settingsWorkingHoursPickerItemHeight;
 	const auto picker = [=](
@@ -81,87 +83,58 @@ void FillMonthYearPicker(
 		return result;
 	};
 
-	const auto effectiveMaxDate = maxDate.isValid()
-		? maxDate
-		: QDate::currentDate().addDays(365);
-	const auto minYear = minDate.isValid() ? minDate.year() : 2013;
-	const auto maxYear = effectiveMaxDate.year();
-	const auto yearsCount = maxYear - minYear + 1;
-	const auto yearsStartIndex = current.year() - minYear;
-	const auto yearsPaint = [=](QPainter &p, QRectF rect, int index) {
-		p.drawText(rect, QString::number(minYear + index), style::al_center);
-	};
-	const auto years = picker(yearsCount, yearsStartIndex, yearsPaint);
-
-	const auto monthsRange = [=](int year) {
-		auto minMonth = 1;
-		auto maxMonth = 12;
-		if (minDate.isValid() && minDate.year() == year) {
-			minMonth = minDate.month();
-		}
-		if (maxDate.isValid() && maxDate.year() == year) {
-			maxMonth = maxDate.month();
-		}
-		return std::make_pair(minMonth, maxMonth);
-	};
-
 	struct State {
+		std::vector<int> years;
+		std::map<int, std::vector<int>> byYear;
 		base::unique_qptr<VerticalDrumPicker> months;
-		int currentMinMonth = 0;
-		int currentMaxMonth = 0;
+		int year = 0;
 	};
 	const auto state = box->lifetime().make_state<State>();
-
-	const auto [minMonth, maxMonth] = monthsRange(current.year());
-	const auto monthsCount = maxMonth - minMonth + 1;
-	const auto monthsStartIndex = current.month() - minMonth;
-	const auto monthsPaint = [=, minMonth = minMonth](
-			QPainter &p,
-			QRectF rect,
-			int index) {
-		p.drawText(
-			rect,
-			Lang::Month(minMonth + index)(tr::now),
-			style::al_center);
-	};
-	state->months = base::unique_qptr<VerticalDrumPicker>(
-			picker(monthsCount, monthsStartIndex, monthsPaint));
-	state->currentMinMonth = minMonth;
-	state->currentMaxMonth = maxMonth;
-
-	years->value(
-	) | rpl::skip(1) | rpl::on_next([=](int yearIndex) {
-		const auto year = minYear + yearIndex;
-		const auto [newMinMonth, newMaxMonth] = monthsRange(year);
-
-		if (newMinMonth != state->currentMinMonth
-			|| newMaxMonth != state->currentMaxMonth) {
-			const auto newMonthsCount = newMaxMonth - newMinMonth + 1;
-			const auto oldMonth = state->currentMinMonth
-				+ state->months->index();
-			const auto clampedMonth = std::clamp(
-				oldMonth - newMinMonth,
-				0,
-				newMonthsCount - 1);
-			const auto newMonthsPaint = [=, minMonth = newMinMonth](
-					QPainter &p,
-					QRectF rect,
-					int index) {
+	for (const auto &date : dates) {
+		auto &months = state->byYear[date.year()];
+		if (months.empty()) {
+			state->years.push_back(date.year());
+		}
+		months.push_back(date.month());
+	}
+	current = std::clamp(current, dates.front(), dates.back());
+	const auto start = ClosestIndex(state->years, current.year());
+	const auto years = picker(
+		int(state->years.size()),
+		start,
+		[=](QPainter &p, QRectF rect, int index) {
+			p.drawText(
+				rect,
+				QString::number(state->years[index]),
+				style::al_center);
+		});
+	const auto updateMonths = [=](int year) {
+		const auto &months = state->byYear.at(year);
+		const auto old = std::exchange(state->year, year);
+		if (old && state->byYear.at(old) == months) {
+			return;
+		}
+		const auto month = old
+			? state->byYear.at(old)[state->months->index()]
+			: current.month();
+		state->months = base::unique_qptr<VerticalDrumPicker>(picker(
+			int(months.size()),
+			ClosestIndex(months, month),
+			[=](QPainter &p, QRectF rect, int index) {
 				p.drawText(
 					rect,
-					Lang::Month(minMonth + index)(tr::now),
+					Lang::Month(months[index])(tr::now),
 					style::al_center);
-			};
-			state->months = base::unique_qptr<VerticalDrumPicker>(
-					picker(newMonthsCount, clampedMonth, newMonthsPaint));
-			state->currentMinMonth = newMinMonth;
-			state->currentMaxMonth = newMaxMonth;
-			const auto s = content->size();
-			if (s.isValid()) {
-				const auto half = s.width() / 2;
-				state->months->setGeometry(0, 0, half, s.height());
-			}
-		}
+			}));
+		state->months->setGeometry(
+			0,
+			0,
+			content->width() / 2,
+			content->height());
+	};
+	updateMonths(state->years[start]);
+	years->changes() | rpl::on_next([=](int index) {
+		updateMonths(state->years[index]);
 	}, box->lifetime());
 
 	content->sizeValue(
@@ -189,13 +162,74 @@ void FillMonthYearPicker(
 	}, content->lifetime());
 
 	box->addButton(tr::lng_gift_menu_show(), [=] {
-		const auto year = minYear + years->index();
-		const auto [minMonth, maxMonth] = monthsRange(year);
-		const auto month = minMonth + state->months->index();
+		const auto year = state->year;
+		const auto month = state->byYear.at(year)[state->months->index()];
 		done(QDate(year, month, 1));
 		box->closeBox();
 	});
 	box->addButton(tr::lng_cancel(), [=] { box->closeBox(); });
+}
+
+void FillMonthYearPicker(
+		not_null<GenericBox*> box,
+		QDate current,
+		QDate minDate,
+		QDate maxDate,
+		CalendarMonthsLoader loadMonths,
+		Fn<void(QDate)> done) {
+	box->setWidth(st::boxWideWidth);
+	const auto content = box->addRow(
+		object_ptr<FixedHeightWidget>(box, st::settingsWorkingHoursPicker));
+	if (!loadMonths) {
+		const auto first = minDate.isValid()
+			? QDate(minDate.year(), minDate.month(), 1)
+			: QDate(2013, 1, 1);
+		const auto last = maxDate.isValid()
+			? maxDate
+			: QDate(QDate::currentDate().addDays(365).year(), 12, 1);
+		auto dates = std::vector<QDate>();
+		for (auto date = first
+				; date.isValid() && date <= last
+				; date = date.addMonths(1)) {
+			dates.push_back(date);
+		}
+		if (!dates.empty()) {
+			SetupMonthYearPickers(
+				box,
+				content,
+				current,
+				dates,
+				std::move(done));
+			return;
+		}
+	}
+	const auto status = content->lifetime().make_state<QString>(loadMonths
+		? tr::lng_contacts_loading(tr::now)
+		: tr::lng_media_calendar_empty(tr::now));
+	content->paintRequest() | rpl::on_next([=] {
+		if (!status->isEmpty()) {
+			auto p = QPainter(content);
+			p.setFont(st::boxTextFont);
+			p.setPen(st::windowSubTextFg);
+			p.drawText(content->rect(), *status, style::al_center);
+		}
+	}, content->lifetime());
+	box->addButton(tr::lng_cancel(), [=] { box->closeBox(); });
+	if (loadMonths) {
+		const auto loaded = [=](std::optional<std::vector<QDate>> dates) {
+			if (!dates || dates->empty()) {
+				*status = dates
+					? tr::lng_media_calendar_empty(tr::now)
+					: tr::lng_media_calendar_failed(tr::now);
+			} else {
+				status->clear();
+				box->clearButtons();
+				SetupMonthYearPickers(box, content, current, *dates, done);
+			}
+			content->update();
+		};
+		content->lifetime().add(loadMonths(crl::guard(content, loaded)));
+	}
 }
 
 } // namespace
@@ -217,7 +251,7 @@ public:
 	}
 
 	void skipMonth(int skip);
-	void showMonth(QDate month);
+	void showMonth(QDate month, bool forced = false);
 	[[nodiscard]] bool showsMonthOf(QDate date) const;
 
 	[[nodiscard]] int highlightedIndex() const {
@@ -320,11 +354,11 @@ void CalendarBox::Context::setAllowsSelection(bool allows) {
 	_allowsSelection = allows;
 }
 
-void CalendarBox::Context::showMonth(QDate month) {
+void CalendarBox::Context::showMonth(QDate month, bool forced) {
 	if (month.day() != 1) {
 		month = QDate(month.year(), month.month(), 1);
 	}
-	applyMonth(month);
+	applyMonth(month, forced);
 }
 
 bool CalendarBox::Context::showsMonthOf(QDate date) const {
@@ -535,12 +569,13 @@ public:
 		not_null<Context*> context,
 		const style::CalendarSizes &st,
 		const style::CalendarColors &styleColors,
-		Fn<void(QDate, CalendarImageSetter)> dynamicImageForDate);
+		CalendarDaysLoader loadDays,
+		bool requireImage,
+		bool filterDays);
 
 	[[nodiscard]] int countMaxHeight() const;
 	void setDateChosenCallback(Fn<void(QDate)> callback);
 	void setDynamicImage(QDate date, std::shared_ptr<DynamicImage> image);
-	void setRequireImage(bool require);
 
 	~Inner();
 
@@ -556,6 +591,7 @@ private:
 	void setPressed(int pressed);
 	void loadDynamicImages();
 	void releaseDistantImages();
+	void paintMonthStatus(QPainter &p);
 
 	int rowsLeft() const;
 	int rowsTop() const;
@@ -566,8 +602,9 @@ private:
 	const style::CalendarColors &_styleColors;
 	const not_null<Context*> _context;
 	bool _twoPressSelectionStarted = false;
-	bool _requireImage = false;
-	Fn<void(QDate, CalendarImageSetter)> _dynamicImageForDate;
+	const bool _requireImage;
+	const bool _filterDays;
+	CalendarDaysLoader _loadDays;
 
 	struct DynamicImageState {
 		std::shared_ptr<DynamicImage> image;
@@ -583,7 +620,8 @@ private:
 
 	std::map<int, std::unique_ptr<RippleAnimation>> _ripples;
 	base::flat_map<QDate, DynamicImageState> _dynamicImageStates;
-	base::flat_set<QDate> _requestedMonths;
+	enum class MonthStatus { Loading, Ready, Failed };
+	base::flat_map<QDate, MonthStatus> _requestedMonths;
 	bool _thumbnailsLoadPending = false;
 	Ui::Animations::Basic _animation;
 
@@ -677,12 +715,16 @@ CalendarBox::Inner::Inner(
 	not_null<Context*> context,
 	const style::CalendarSizes &st,
 	const style::CalendarColors &styleColors,
-	Fn<void(QDate, CalendarImageSetter)> dynamicImageForDate)
+	CalendarDaysLoader loadDays,
+	bool requireImage,
+	bool filterDays)
 : RpWidget(parent)
 , _st(st)
 , _styleColors(styleColors)
 , _context(context)
-, _dynamicImageForDate(std::move(dynamicImageForDate))
+, _requireImage(requireImage)
+, _filterDays(filterDays)
+, _loadDays(std::move(loadDays))
 , _animation([=](crl::time now) {
 	auto animating = false;
 	for (auto &[date, state] : _dynamicImageStates) {
@@ -728,7 +770,7 @@ void CalendarBox::Inner::monthChanged(QDate month) {
 }
 
 void CalendarBox::Inner::loadDynamicImages() {
-	if (!_dynamicImageForDate) {
+	if (!_loadDays) {
 		return;
 	}
 	const auto currentMonth = _context->month();
@@ -739,15 +781,33 @@ void CalendarBox::Inner::loadDynamicImages() {
 		if (last < _context->minDayIndex()
 			|| first > _context->maxDayIndex()) {
 			continue;
-		} else if (!_requestedMonths.emplace(month).second) {
+		}
+		if (const auto i = _requestedMonths.find(month);
+				i != end(_requestedMonths)
+				&& (i->second != MonthStatus::Failed || shift != 0)) {
 			continue;
 		}
-		_dynamicImageForDate(
+		_requestedMonths[month] = MonthStatus::Loading;
+		_loadDays(
 			month,
 			crl::guard(this, [=](
 					QDate imageDate,
 					std::shared_ptr<DynamicImage> image) {
-				setDynamicImage(imageDate, std::move(image));
+				if (!_filterDays || _requestedMonths.contains(month)) {
+					setDynamicImage(imageDate, std::move(image));
+				}
+			}),
+			crl::guard(this, [=](bool success) {
+				if (_filterDays && _requestedMonths.contains(month)) {
+					_requestedMonths[month] = success
+						? MonthStatus::Ready
+						: MonthStatus::Failed;
+					update();
+					SendSynteticMouseEvent(
+						this,
+						QEvent::MouseMove,
+						Qt::NoButton);
+				}
 			}));
 	}
 }
@@ -770,10 +830,12 @@ void CalendarBox::Inner::releaseDistantImages() {
 	release(outdated, end(_dynamicImageStates));
 	_dynamicImageStates.erase(outdated, end(_dynamicImageStates));
 
-	auto months = ranges::lower_bound(_requestedMonths, from);
-	_requestedMonths.erase(begin(_requestedMonths), months);
-	months = ranges::lower_bound(_requestedMonths, till);
-	_requestedMonths.erase(months, end(_requestedMonths));
+	_requestedMonths.erase(
+		begin(_requestedMonths),
+		_requestedMonths.lower_bound(from));
+	_requestedMonths.erase(
+		_requestedMonths.lower_bound(till),
+		end(_requestedMonths));
 }
 
 void CalendarBox::Inner::resizeToCurrent() {
@@ -788,9 +850,33 @@ void CalendarBox::Inner::paintEvent(QPaintEvent *e) {
 
 	_thumbnailsLoadPending = false;
 	paintRows(p, clip);
+	if (_filterDays) {
+		paintMonthStatus(p);
+	}
 	if (_thumbnailsLoadPending) {
 		update();
 	}
+}
+
+void CalendarBox::Inner::paintMonthStatus(QPainter &p) {
+	const auto month = _context->month();
+	const auto i = _dynamicImageStates.lower_bound(month);
+	if (i != end(_dynamicImageStates) && i->first < month.addMonths(1)) {
+		return;
+	}
+	const auto status = _requestedMonths.find(month);
+	const auto loading = (status == end(_requestedMonths))
+		|| (status->second == MonthStatus::Loading);
+	const auto text = loading
+		? tr::lng_contacts_loading(tr::now)
+		: (status->second == MonthStatus::Failed)
+		? tr::lng_media_calendar_failed(tr::now)
+		: tr::lng_media_calendar_empty(tr::now);
+	const auto middle = _context->daysShift() + _context->daysCount() / 2;
+	const auto height = _st.cellSize.height();
+	const auto top = rowsTop() + (middle / kDaysInWeek) * height;
+	p.setPen(st::windowSubTextFg);
+	p.drawText(QRect(0, top, width(), height), text, style::al_center);
 }
 
 int CalendarBox::Inner::rowsLeft() const {
@@ -872,10 +958,14 @@ void CalendarBox::Inner::paintRows(QPainter &p, QRect clip) {
 			const auto innerLeft = x + innerSkipLeft;
 			const auto innerTop = y + innerSkipTop;
 			const auto date = _context->dateFromIndex(index);
+			const auto imageState = _dynamicImageStates.find(date);
+			if (_filterDays
+				&& (!enabled || imageState == end(_dynamicImageStates))) {
+				continue;
+			}
 			auto dynamicImageProgress = -1.;
-			if (const auto it = _dynamicImageStates.find(date);
-					it != end(_dynamicImageStates)) {
-				auto &state = it->second;
+			if (imageState != end(_dynamicImageStates)) {
+				auto &state = imageState->second;
 				if (state.image && subscribed(state)) {
 					if (!state.animating() && !state.animationFinished) {
 						state.animation = anim::value(0., 1.);
@@ -1018,8 +1108,7 @@ void CalendarBox::Inner::setSelected(int selected) {
 	}
 	if (selected != kEmptySelection && _requireImage) {
 		const auto date = _context->dateFromIndex(selected);
-		const auto it = _dynamicImageStates.find(date);
-		if (it == end(_dynamicImageStates) || !it->second.image) {
+		if (!_dynamicImageStates.contains(date)) {
 			selected = kEmptySelection;
 		}
 	}
@@ -1113,7 +1202,7 @@ void CalendarBox::Inner::setDateChosenCallback(Fn<void(QDate)> callback) {
 void CalendarBox::Inner::setDynamicImage(
 		QDate date,
 		std::shared_ptr<DynamicImage> image) {
-	if (!image) {
+	if (!image && !_filterDays) {
 		if (_dynamicImageStates.remove(date)) {
 			update();
 		}
@@ -1126,10 +1215,6 @@ void CalendarBox::Inner::setDynamicImage(
 	state.image = std::move(image);
 	state.subscribed = false;
 	update();
-}
-
-void CalendarBox::Inner::setRequireImage(bool require) {
-	_requireImage = require;
 }
 
 CalendarBox::Inner::~Inner() = default;
@@ -1275,7 +1360,9 @@ CalendarBox::CalendarBox(QWidget*, CalendarBoxArgs &&args)
 	_context.get(),
 	_st,
 	_styleColors,
-	std::move(args.dynamicImageForDate))))
+	std::move(args.loadDays),
+	args.requireImage,
+	bool(args.loadMonths))))
 , _title(this, _context.get(), _st, _styleColors)
 , _previous(this, _styleColors.iconButtonPrevious)
 , _next(this, _styleColors.iconButtonNext)
@@ -1283,24 +1370,24 @@ CalendarBox::CalendarBox(QWidget*, CalendarBoxArgs &&args)
 , _finalize(std::move(args.finalize))
 , _jumpTimer([=] { jump(_jumpButton); })
 , _selectionChanged(std::move(args.selectionChanged)) {
-	_inner->setRequireImage(args.requireImage);
 	_context->setAllowsSelection(args.allowsSelection);
 
 	_title->setClickedCallback([=,
 			minDate = args.minDate,
-			maxDate = args.maxDate] {
+			maxDate = args.maxDate,
+			loadMonths = std::move(args.loadMonths)] {
 		BoxContent::uiShow()->show(Box([=](not_null<GenericBox*> box) {
 			FillMonthYearPicker(
 				box,
 				_context->month(),
 				minDate,
 				maxDate,
-				_st,
-				[=](QDate date) {
+				loadMonths,
+				crl::guard(this, [=](QDate date) {
 					_watchScroll = false;
-					_context->showMonth(date);
+					_context->showMonth(date, true);
 					setExactScroll();
-				});
+				}));
 		}), LayerOption::KeepOther);
 	});
 

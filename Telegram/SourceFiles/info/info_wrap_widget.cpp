@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/peer_list_box.h"
 #include "calls/calls_instance.h"
 #include "core/application.h"
+#include "core/enhanced_settings.h"
 #include "core/shortcuts.h"
 #include "data/data_changes.h"
 #include "data/data_download_manager.h"
@@ -145,7 +146,12 @@ WrapWidget::WrapWidget(
 		_desiredBottomShadowVisibilities.events(
 		) | rpl::flatten_latest() | rpl::distinct_until_changed());
 
-	_wrap.changes(
+	rpl::merge(
+		_wrap.changes() | rpl::to_empty,
+		EnhancedSettings::MediaCalendarChanges() | rpl::filter([=] {
+			return _content
+				&& _controller->section().type() == Section::Type::Media;
+		}) | rpl::to_empty
 	) | rpl::on_next([this] {
 		setupTop();
 		finishShowContent();
@@ -595,6 +601,20 @@ void WrapWidget::setupTopBarMenuToggle() {
 		setupShortcuts();
 	} else if (section.type() == Section::Type::Media) {
 		addTopBarMenuButton();
+		if (const auto media = dynamic_cast<Media::Widget*>(_content.data());
+				media && EnhancedSettings::MediaCalendarEnabled()) {
+			if (auto calendar = media->calendarCallback()) {
+				const auto button = _topBar->addButton(
+					base::make_unique_q<Ui::IconButton>(
+						_topBar,
+						(wrap() == Wrap::Layer
+							? st::infoLayerTopBarCalendar
+							: st::infoTopBarCalendar)));
+				button->setAccessibleName(tr::lng_calendar(tr::now));
+				button->setToolTip(tr::lng_calendar(tr::now));
+				button->addClickHandler(std::move(calendar));
+			}
+		}
 	} else if (section.type() == Section::Type::Downloads) {
 		auto &manager = Core::App().downloadManager();
 		rpl::merge(

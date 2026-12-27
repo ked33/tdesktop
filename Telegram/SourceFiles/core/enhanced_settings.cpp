@@ -47,6 +47,11 @@ namespace EnhancedSettings {
 			return events;
 		}
 
+		rpl::event_stream<bool> &MediaCalendarEvents() {
+			static auto events = rpl::event_stream<bool>();
+			return events;
+		}
+
 		rpl::event_stream<bool> &MediaLoadDebugLogsEvents() {
 			static auto events = rpl::event_stream<bool>();
 			return events;
@@ -242,6 +247,7 @@ namespace EnhancedSettings {
 			ensureInt(u"media_preview_burst_requests"_q, 0);
 			ensureBool(u"video_player_prefer_original"_q, true);
 			ensureBool(u"video_player_auto_fullscreen"_q, false);
+			ensureBool(u"optimize_media_calendar"_q, false);
 			ensureBool(u"open_image_files"_q, true);
 				ensureBool(qsl("show_message_context_show_messages_from"), true);
 			ensureBool(qsl("show_message_context_forward"), true);
@@ -869,6 +875,22 @@ namespace EnhancedSettings {
 			: kMessageStickerSizeDefault;
 	}
 
+	bool MediaCalendarEnabled() {
+		return GetEnhancedBool(u"optimize_media_calendar"_q);
+	}
+
+	rpl::producer<bool> MediaCalendarChanges() {
+		return MediaCalendarEvents().events();
+	}
+
+	void SetMediaCalendarEnabled(bool enabled) {
+		if (MediaCalendarEnabled() != enabled) {
+			SetEnhancedValue(u"optimize_media_calendar"_q, enabled);
+			Write();
+			MediaCalendarEvents().fire_copy(enabled);
+		}
+	}
+
 	bool ImageFilePreviewEnabled() {
 		return !gEnhancedOptions.contains(u"open_image_files"_q)
 			|| GetEnhancedBool(u"open_image_files"_q);
@@ -1143,6 +1165,7 @@ namespace EnhancedSettings {
 		settings.insert(u"media_preview_burst_requests"_q, 0);
 		settings.insert(u"video_player_prefer_original"_q, true);
 		settings.insert(u"video_player_auto_fullscreen"_q, false);
+		settings.insert(u"optimize_media_calendar"_q, false);
 		settings.insert(u"open_image_files"_q, true);
 			settings.insert(qsl("show_message_context_show_messages_from"), true);
 		settings.insert(qsl("show_message_context_forward"), true);
@@ -1314,6 +1337,7 @@ namespace EnhancedSettings {
 		settings.insert(
 			u"video_player_auto_fullscreen"_q,
 			GetEnhancedBool(u"video_player_auto_fullscreen"_q));
+		settings.insert(u"optimize_media_calendar"_q, MediaCalendarEnabled());
 		settings.insert(u"open_image_files"_q, ImageFilePreviewEnabled());
 			settings.insert(qsl("show_message_context_show_messages_from"), GetEnhancedBool("show_message_context_show_messages_from"));
 		settings.insert(qsl("show_message_context_forward"), GetEnhancedBool("show_message_context_forward"));
@@ -1602,6 +1626,7 @@ namespace EnhancedSettings {
 		}
 		const auto backup = gEnhancedOptions;
 		const auto searchBefore = GetSearchOptions();
+		const auto calendarBefore = MediaCalendarEnabled();
 		const auto mediaLogsBefore = MediaLoadDebugLogsEnabled();
 		const auto navigationLogsBefore = MediaNavigationDiagnosticLogsEnabled();
 		const auto recentChatsLimitBefore = RecentChatsLimit();
@@ -1624,6 +1649,9 @@ namespace EnhancedSettings {
 		}
 		if (recentChatsLimitBefore != RecentChatsLimit()) {
 			RecentChatsLimitEvents().fire_copy(RecentChatsLimit());
+		}
+		if (calendarBefore != MediaCalendarEnabled()) {
+			MediaCalendarEvents().fire_copy(MediaCalendarEnabled());
 		}
 		if (mediaLogsBefore != MediaLoadDebugLogsEnabled()) {
 			MediaLoadDebugLogsEvents().fire_copy(MediaLoadDebugLogsEnabled());

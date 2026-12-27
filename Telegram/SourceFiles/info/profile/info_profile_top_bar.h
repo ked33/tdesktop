@@ -320,6 +320,7 @@ private:
 	Ui::IconButton *_tabSelectionStoryPin = nullptr;
 	SelectedItems _tabSelectedItems;
 	Fn<void(SelectionAction)> _tabSelectionAction;
+	Fn<void()> _tabShowCalendar;
 	Fn<void(const Ui::Menu::MenuCallback&)> _tabFillMenu;
 
 	object_ptr<Ui::FadeWrap<Ui::RpWidget>> _tabSearchBar = { nullptr };
@@ -384,6 +385,7 @@ private:
 	Ui::Controls::SwipeBackResult _swipeBackData;
 
 	base::unique_qptr<Ui::FadeWrap<Ui::IconButton>> _tabMenuToggle;
+	base::unique_qptr<Ui::FadeWrap<Ui::IconButton>> _tabCalendarToggle;
 	base::unique_qptr<Ui::FadeWrap<Ui::IconButton>> _tabSearchToggle;
 	base::unique_qptr<Ui::FadeWrap<Ui::IconButton>> _tabGroupToggle;
 	base::unique_qptr<Ui::PopupMenu> _peerMenu;

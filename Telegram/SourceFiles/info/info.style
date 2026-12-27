@@ -192,6 +192,10 @@ infoTopBarQr: IconButton(infoTopBarMenu) {
 	iconPosition: point(8px, -1px);
 	rippleAreaPosition: point(0px, 6px);
 }
+infoTopBarCalendar: IconButton(infoTopBarQr) {
+	icon: icon {{ "menu/calendar", boxTitleCloseFg }};
+	iconOver: icon {{ "menu/calendar", boxTitleCloseFgOver }};
+}
 infoTopBarKeysLegend: IconButton(infoTopBarQr) {
 	icon: icon {{ "menu/faq", boxTitleCloseFg }};
 	iconOver: icon {{ "menu/faq", boxTitleCloseFgOver }};
@@ -297,6 +301,10 @@ infoLayerTopBarQr: IconButton(infoLayerTopBarClose) {
 	icon: icon {{ "menu/qr_code", boxTitleCloseFg }};
 	iconOver: icon {{ "menu/qr_code", boxTitleCloseFgOver }};
 	iconPosition: point(8px, -1px);
+}
+infoLayerTopBarCalendar: IconButton(infoLayerTopBarQr) {
+	icon: icon {{ "menu/calendar", boxTitleCloseFg }};
+	iconOver: icon {{ "menu/calendar", boxTitleCloseFgOver }};
 }
 infoLayerTopBarKeysLegend: IconButton(infoLayerTopBarQr) {
 	icon: icon {{ "menu/faq", boxTitleCloseFg }};
