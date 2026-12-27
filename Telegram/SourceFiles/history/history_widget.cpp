@@ -12186,49 +12186,12 @@ void HistoryWidget::forwardNoQuoteSelected() {
 }
 
 void HistoryWidget::forwardSelectedToSavedMessages() {
-	if (!_list) {
-		return;
+	if (_list) {
+		HistoryView::ForwardSelectedMessagesToSavedMessages(
+			controller(),
+			getSelectedItems(),
+			crl::guard(this, [=] { clearSelected(); }));
 	}
-	const auto weak = base::make_weak(this);
-
-	const auto items = getSelectedItems();
-	if (items.empty()) {
-		return;
-	}
-	const auto item = controller()->session().data().message(items[0]);
-	if (!item) {
-		return;
-	}
-	const auto api = &item->history()->peer->session().api();
-	const auto session = &item->history()->peer->session();
-	const auto self = api->session().user()->asUser();
-
-	auto action = Api::SendAction(item->history()->peer->owner().history(self));
-	action.clearDraft = false;
-	action.generateLocal = false;
-	action.progress = Api::SelectedAction::Start(session,
-		controller()->uiShow(), tr::lng_selected_saved_tooltip(tr::now),
-		int(items.size()));
-	const auto progress = action.progress;
-
-	const auto history = item->history()->peer->owner().history(self);
-	auto resolved = history->resolveForwardDraft(Data::ForwardDraft{ .ids = items });
-
-	if (resolved.items.empty()) {
-		progress->skip(int(items.size()), u"No available messages"_q);
-	} else {
-		const auto sourceLinks = std::make_shared<Api::SourceLinkTracker>(
-			session,
-			resolved.items,
-			progress);
-		sourceLinks->finish();
-		api->forwardMessages(std::move(resolved), action, [=] {
-			if (const auto strong = weak.get()) {
-				strong->clearSelected();
-			}
-		}, sourceLinks);
-	}
-	progress->finish();
 }
 
 void HistoryWidget::quickCopySelected() {

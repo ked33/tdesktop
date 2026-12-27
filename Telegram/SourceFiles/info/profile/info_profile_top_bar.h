@@ -67,7 +67,6 @@ class FlatLabel;
 class GlareTooltip;
 class IconButton;
 class InputField;
-class LabelWithNumbers;
 class MarqueeLabel;
 class PopupMenu;
 class RoundButton;
@@ -250,10 +249,8 @@ private:
 	[[nodiscard]] bool tabSwapActive() const;
 	void setTabSelectedItems(SelectedItems &&items);
 	void createTabSelectionBar();
-	void updateTabSelectionState();
 	void updateTabSelectionGeometry();
 	void raiseTabSelectionOverlay();
-	[[nodiscard]] bool tabSelectionMode() const;
 	void showTabSearch();
 	void hideTabSearch();
 	bool cancelTabSearch();
@@ -312,13 +309,7 @@ private:
 	rpl::lifetime _tabBindingsLifetime;
 
 	object_ptr<Ui::FadeWrap<Ui::RpWidget>> _tabSelectionBar = { nullptr };
-	Ui::IconButton *_tabSelectionCancel = nullptr;
-	Ui::LabelWithNumbers *_tabSelectionText = nullptr;
-	Ui::IconButton *_tabSelectionForward = nullptr;
-	Ui::IconButton *_tabSelectionDelete = nullptr;
-	Ui::IconButton *_tabSelectionStoryInProfile = nullptr;
-	Ui::IconButton *_tabSelectionStoryPin = nullptr;
-	SelectedItems _tabSelectedItems;
+	Info::TopBar *_tabSelectionControls = nullptr;
 	Fn<void(SelectionAction)> _tabSelectionAction;
 	Fn<void()> _tabShowCalendar;
 	Fn<void(const Ui::Menu::MenuCallback&)> _tabFillMenu;

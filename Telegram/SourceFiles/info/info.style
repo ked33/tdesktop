@@ -47,7 +47,10 @@ InfoTopBar {
 	mediaCancel: IconButton;
 	mediaActionsSkip: pixels;
 	mediaForward: IconButton;
+	mediaForwardNoQuote: IconButton;
+	mediaSavedMessages: IconButton;
 	mediaQuickCopy: IconButton;
+	mediaMergeForward: IconButton;
 	mediaMergeAlbum: IconButton;
 	mediaDelete: IconButton;
 	storiesSave: IconButton;
@@ -206,8 +209,16 @@ infoTopBarForward: IconButton(infoTopBarBack) {
 	width: 46px;
 	icon: icon {{ "info/info_media_forward", boxTitleCloseFg }};
 	iconOver: icon {{ "info/info_media_forward", boxTitleCloseFgOver }};
-	iconPosition: point(10px, -1px);
+	iconPosition: point(-1px, -1px);
 	rippleAreaPosition: point(1px, 6px);
+}
+infoTopBarForwardNoQuote: IconButton(infoTopBarForward) {
+	icon: icon {{ "menu/copy", boxTitleCloseFg }};
+	iconOver: icon {{ "menu/copy", boxTitleCloseFgOver }};
+}
+infoTopBarSavedMessages: IconButton(infoTopBarForward) {
+	icon: icon {{ "menu/saved_messages", boxTitleCloseFg }};
+	iconOver: icon {{ "menu/saved_messages", boxTitleCloseFgOver }};
 }
 infoTopBarDelete: IconButton(infoTopBarForward) {
 	icon: icon {{ "info/info_media_delete", boxTitleCloseFg }};
@@ -216,6 +227,10 @@ infoTopBarDelete: IconButton(infoTopBarForward) {
 infoTopBarQuickCopy: IconButton(infoTopBarForward) {
 	icon: icon {{ "menu/quick_copy", boxTitleCloseFg }};
 	iconOver: icon {{ "menu/quick_copy", boxTitleCloseFgOver }};
+}
+infoTopBarMergeForward: IconButton(infoTopBarForward) {
+	icon: icon {{ "menu/merge_forward", boxTitleCloseFg }};
+	iconOver: icon {{ "menu/merge_forward", boxTitleCloseFgOver }};
 }
 infoTopBarMergeAlbum: IconButton(infoTopBarForward) {
 	icon: icon {{ "menu/merge_album", boxTitleCloseFg }};
@@ -259,7 +274,10 @@ infoTopBar: InfoTopBar {
 	mediaCancel: infoTopBarMediaCancel;
 	mediaActionsSkip: 4px;
 	mediaForward: infoTopBarForward;
+	mediaForwardNoQuote: infoTopBarForwardNoQuote;
+	mediaSavedMessages: infoTopBarSavedMessages;
 	mediaQuickCopy: infoTopBarQuickCopy;
+	mediaMergeForward: infoTopBarMergeForward;
 	mediaMergeAlbum: infoTopBarMergeAlbum;
 	mediaDelete: infoTopBarDelete;
 	storiesSave: infoTopBarSaveStories;
@@ -269,6 +287,9 @@ infoTopBar: InfoTopBar {
 	search: infoTopBarSearch;
 	searchRow: infoTopBarSearchRow;
 	radius: 0px;
+}
+infoProfileTabSelectionBar: InfoTopBar(infoTopBar) {
+	bg: transparent;
 }
 infoTopBarScale: 0.7;
 infoTopBarDuration: 150;
@@ -332,8 +353,16 @@ infoLayerTopBarForward: IconButton(infoLayerTopBarBack) {
 	width: 45px;
 	icon: icon {{ "info/info_media_forward", boxTitleCloseFg }};
 	iconOver: icon {{ "info/info_media_forward", boxTitleCloseFgOver }};
-	iconPosition: point(11px, -1px);
+	iconPosition: point(-1px, -1px);
 	rippleAreaPosition: point(3px, 8px);
+}
+infoLayerTopBarForwardNoQuote: IconButton(infoLayerTopBarForward) {
+	icon: icon {{ "menu/copy", boxTitleCloseFg }};
+	iconOver: icon {{ "menu/copy", boxTitleCloseFgOver }};
+}
+infoLayerTopBarSavedMessages: IconButton(infoLayerTopBarForward) {
+	icon: icon {{ "menu/saved_messages", boxTitleCloseFg }};
+	iconOver: icon {{ "menu/saved_messages", boxTitleCloseFgOver }};
 }
 infoLayerTopBarDelete: IconButton(infoLayerTopBarForward) {
 	icon: icon {{ "info/info_media_delete", boxTitleCloseFg }};
@@ -342,6 +371,10 @@ infoLayerTopBarDelete: IconButton(infoLayerTopBarForward) {
 infoLayerTopBarQuickCopy: IconButton(infoLayerTopBarForward) {
 	icon: icon {{ "menu/quick_copy", boxTitleCloseFg }};
 	iconOver: icon {{ "menu/quick_copy", boxTitleCloseFgOver }};
+}
+infoLayerTopBarMergeForward: IconButton(infoLayerTopBarForward) {
+	icon: icon {{ "menu/merge_forward", boxTitleCloseFg }};
+	iconOver: icon {{ "menu/merge_forward", boxTitleCloseFgOver }};
 }
 infoLayerTopBarMergeAlbum: IconButton(infoLayerTopBarForward) {
 	icon: icon {{ "menu/merge_album", boxTitleCloseFg }};
@@ -374,7 +407,10 @@ infoLayerTopBar: InfoTopBar(infoTopBar) {
 	mediaCancel: infoLayerTopBarMediaCancel;
 	mediaActionsSkip: 6px;
 	mediaForward: infoLayerTopBarForward;
+	mediaForwardNoQuote: infoLayerTopBarForwardNoQuote;
+	mediaSavedMessages: infoLayerTopBarSavedMessages;
 	mediaQuickCopy: infoLayerTopBarQuickCopy;
+	mediaMergeForward: infoLayerTopBarMergeForward;
 	mediaMergeAlbum: infoLayerTopBarMergeAlbum;
 	mediaDelete: infoLayerTopBarDelete;
 	storiesSave: infoLayerTopBarSaveStories;

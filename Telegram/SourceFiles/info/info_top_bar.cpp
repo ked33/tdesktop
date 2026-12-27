@@ -29,19 +29,18 @@ namespace Info {
 
 TopBar::TopBar(
 	QWidget *parent,
-	not_null<Window::SessionNavigation*> navigation,
 	const style::InfoTopBar &st,
 	SelectedItems &&selectedItems)
 : RpWidget(parent)
-, _navigation(navigation)
 , _st(st)
 , _selectedItems(Section::MediaType::kCount) {
 	if (_st.radius) {
 		_roundRect.emplace(_st.radius, _st.bg);
 	}
-	setAttribute(Qt::WA_OpaquePaintEvent, !_roundRect);
-	setSelectedItems(std::move(selectedItems));
-	updateControlsVisibility(anim::type::instant);
+	setAttribute(
+		Qt::WA_OpaquePaintEvent,
+		!_roundRect && _st.bg->c.alpha() == 255);
+	setSelectedItems(std::move(selectedItems), anim::type::instant);
 }
 
 template <typename Callback>
@@ -446,45 +445,42 @@ void TopBar::updateSelectionControlsGeometry(int newWidth) {
 		return;
 	}
 
+	const auto left = _cancelSelection->width();
+	_cancelSelection->moveToLeft(0, 0, newWidth);
+	const auto &items = _selectedItems;
+	const auto buttons = {
+		_canDelete ? _delete.data() : nullptr,
+		items.canMergeAlbum ? _mergeAlbum.data() : nullptr,
+		items.canMergeForward ? _mergeForward.data() : nullptr,
+		_canQuickCopy ? _quickCopy.data() : nullptr,
+		items.canForwardMedia ? _savedMessages.data() : nullptr,
+		items.canForwardMedia ? _forwardNoQuote.data() : nullptr,
+		items.stickerPacks ? _archive.data() : nullptr,
+		_canToggleStoryPin ? _toggleStoryInProfile.data() : nullptr,
+		_canToggleStoryPin ? _toggleStoryPin.data() : nullptr,
+		_canForward ? _forward.data() : nullptr,
+	};
 	auto right = _st.mediaActionsSkip;
-	if (_canDelete) {
-		_delete->moveToRight(right, 0, newWidth);
-		right += _delete->width();
+	auto buttonWidth = _st.mediaForward.width;
+	if (items.canForwardMedia) {
+		const auto count = int(ranges::count_if(buttons, [](auto button) {
+			return button != nullptr;
+		}));
+		const auto number = QString::number(int(items.list.size()));
+		const auto label = _st.title.style.font->width(number)
+			+ _st.mediaActionsSkip;
+		const auto available = std::max(newWidth - left - right - label, 0);
+		buttonWidth = std::min(buttonWidth, available / count);
 	}
-	if (_canMergeAlbum) {
-		_mergeAlbum->moveToRight(right, 0, newWidth);
-		right += _mergeAlbum->width();
+	for (const auto button : buttons) {
+		if (button) {
+			button->resizeToWidth(buttonWidth);
+			button->moveToRight(right, 0, newWidth);
+			right += buttonWidth;
+		}
 	}
-	if (_canQuickCopy) {
-		_quickCopy->moveToRight(right, 0, newWidth);
-		right += _quickCopy->width();
-	}
-	if (_selectedItems.stickerPacks) {
-		_archive->moveToRight(right, 0, newWidth);
-		right += _archive->width();
-	}
-	if (_canToggleStoryPin) {
-		_toggleStoryInProfile->moveToRight(right, 0, newWidth);
-		right += _toggleStoryInProfile->width();
-		_toggleStoryPin->moveToRight(right, 0, newWidth);
-		right += _toggleStoryPin->width();
-	}
-	if (_canForward) {
-		_forward->moveToRight(right, 0, newWidth);
-		right += _forward->width();
-	}
-
-	auto left = 0;
-	_cancelSelection->moveToLeft(left, 0);
-	left += _cancelSelection->width();
-
-	const auto top = 0;
-	const auto availableWidth = newWidth - left - right;
-	_selectionText->resizeToNaturalWidth(availableWidth);
-	_selectionText->moveToLeft(
-		left,
-		top,
-		newWidth);
+	_selectionText->resizeToNaturalWidth(std::max(newWidth - left - right, 0));
+	_selectionText->moveToLeft(left, 0, newWidth);
 }
 
 void TopBar::updateStoriesGeometry(int newWidth) {
@@ -628,8 +624,10 @@ void TopBar::setStories(rpl::producer<Dialogs::Stories::Content> content) {
 	updateControlsVisibility(anim::type::instant);
 }
 
-void TopBar::setSelectedItems(SelectedItems &&items) {
-	auto wasSelectionMode = selectionMode();
+void TopBar::setSelectedItems(
+		SelectedItems &&items,
+		anim::type animated) {
+	const auto wasSelectionMode = selectionMode();
 	_selectedItems = std::move(items);
 	if (selectionMode()) {
 		if (_selectionText) {
@@ -641,15 +639,14 @@ void TopBar::setSelectedItems(SelectedItems &&items) {
 			createSelectionControls();
 		}
 	}
-	updateControlsVisibility(anim::type::normal);
+	updateControlsVisibility(animated);
 }
 
 SelectedItems TopBar::takeSelectedItems() {
 	_canDelete = false;
 	_canQuickCopy = false;
 	_canForward = false;
-	_canMergeAlbum = false;
-	return std::move(_selectedItems);
+	return base::take(_selectedItems);
 }
 
 rpl::producer<SelectionAction> TopBar::selectionActionRequests() const {
@@ -660,7 +657,10 @@ void TopBar::updateSelectionState() {
 	Expects(_selectionText
 		&& _delete
 		&& _forward
+		&& _forwardNoQuote
+		&& _savedMessages
 		&& _quickCopy
+		&& _mergeForward
 		&& _mergeAlbum
 		&& _toggleStoryInProfile
 		&& _toggleStoryPin);
@@ -668,15 +668,18 @@ void TopBar::updateSelectionState() {
 	_canDelete = computeCanDelete();
 	_canQuickCopy = computeCanQuickCopy();
 	_canForward = computeCanForward();
-	_canMergeAlbum = computeCanMergeAlbum();
 	_canUnpinStories = computeCanUnpinStories();
 	_canToggleStoryPin = computeCanToggleStoryPin();
 	_allStoriesInProfile = computeAllStoriesInProfile();
 	_selectionText->entity()->setValue(generateSelectedText());
 	_delete->toggle(_canDelete, anim::type::instant);
+	const auto &items = _selectedItems;
+	_forwardNoQuote->toggle(items.canForwardMedia, anim::type::instant);
+	_savedMessages->toggle(items.canForwardMedia, anim::type::instant);
 	_quickCopy->toggle(_canQuickCopy, anim::type::instant);
+	_mergeForward->toggle(items.canMergeForward, anim::type::instant);
 	_forward->toggle(_canForward, anim::type::instant);
-	_mergeAlbum->toggle(_canMergeAlbum, anim::type::instant);
+	_mergeAlbum->toggle(items.canMergeAlbum, anim::type::instant);
 	_toggleStoryInProfile->toggle(_canToggleStoryPin, anim::type::instant);
 	_toggleStoryInProfile->entity()->setIconOverride(
 		(_allStoriesInProfile
@@ -705,12 +708,17 @@ void TopBar::updatePackSelectionControls() {
 	const auto sending = packs && packs->sending;
 	_cancelSelection->entity()->setDisabled(sending);
 	_forward->entity()->setDisabled(sending);
+	_forwardNoQuote->entity()->setDisabled(sending);
+	_savedMessages->entity()->setDisabled(sending);
 	_quickCopy->entity()->setDisabled(sending);
+	_mergeForward->entity()->setDisabled(sending);
 	_mergeAlbum->entity()->setDisabled(sending);
 	_delete->entity()->setDisabled(sending);
 	_archive->entity()->setDisabled(sending);
 	const auto share = packs
 		? tr::lng_chat_link_share(tr::now)
+		: _selectedItems.canForwardMedia
+		? tr::lng_selected_forward_to_tooltip(tr::now)
 		: tr::lng_context_forward_selected(tr::now);
 	_forward->entity()->setAccessibleName(share);
 }
@@ -726,7 +734,6 @@ void TopBar::createSelectionControls() {
 	_canDelete = computeCanDelete();
 	_canQuickCopy = computeCanQuickCopy();
 	_canForward = computeCanForward();
-	_canMergeAlbum = computeCanMergeAlbum();
 	_canUnpinStories = computeCanUnpinStories();
 	_canToggleStoryPin = computeCanToggleStoryPin();
 	_allStoriesInProfile = computeAllStoriesInProfile();
@@ -768,8 +775,8 @@ void TopBar::createSelectionControls() {
 		[this] { return selectionMode() && _canForward; });
 	_forward->setDuration(st::infoTopBarDuration);
 	Ui::InstallTooltip(_forward->entity(), [=] {
-		return _selectedItems.stickerPacks
-			? tr::lng_chat_link_share(tr::now)
+		return (_selectedItems.stickerPacks || _selectedItems.canForwardMedia)
+			? _forward->entity()->accessibleName()
 			: QString();
 	});
 	_forward->entity()->clicks(
@@ -780,43 +787,53 @@ void TopBar::createSelectionControls() {
 		_cancelSelection->lifetime());
 	_forward->entity()->setVisible(_canForward);
 
-	_quickCopy = wrap(Ui::CreateChild<Ui::FadeWrap<Ui::IconButton>>(
-		this,
-		object_ptr<Ui::IconButton>(this, _st.mediaQuickCopy),
-		st::infoTopBarScale));
-	registerToggleControlCallback(
-		_quickCopy.data(),
-		[this] { return selectionMode() && _canQuickCopy; });
-	_quickCopy->setDuration(st::infoTopBarDuration);
-	_quickCopy->entity()->setAccessibleName(
-		tr::lng_selected_quick_copy_to(tr::now));
-	_quickCopy->entity()->setToolTip(tr::lng_selected_quick_copy_to(tr::now));
-	_quickCopy->entity()->clicks(
-	) | rpl::map_to(
-		SelectionAction::QuickCopy
-	) | rpl::start_to_stream(
-		_selectionActionRequests,
-		_cancelSelection->lifetime());
-	_quickCopy->entity()->setVisible(_canQuickCopy);
-
-	_mergeAlbum = wrap(Ui::CreateChild<Ui::FadeWrap<Ui::IconButton>>(
-		this,
-		object_ptr<Ui::IconButton>(this, _st.mediaMergeAlbum),
-		st::infoTopBarScale));
-	registerToggleControlCallback(
-		_mergeAlbum.data(),
-		[this] { return selectionMode() && _canMergeAlbum; });
-	_mergeAlbum->setDuration(st::infoTopBarDuration);
-	_mergeAlbum->entity()->setAccessibleName(
-		tr::lng_selected_merge_here(tr::now));
-	_mergeAlbum->entity()->setToolTip(tr::lng_selected_merge_here(tr::now));
-	_mergeAlbum->entity()->clicks(
-	) | rpl::map_to(
-		SelectionAction::MergeAlbum
-	) | rpl::start_to_stream(
-		_selectionActionRequests,
-		_cancelSelection->lifetime());
-	_mergeAlbum->entity()->setVisible(_canMergeAlbum);
+	const auto addMediaAction = [&](
+			const style::IconButton &style,
+			SelectionAction action,
+			const QString &label,
+			const bool *available) {
+		const auto button = Ui::CreateChild<Ui::FadeWrap<Ui::IconButton>>(
+			this,
+			object_ptr<Ui::IconButton>(this, style),
+			st::infoTopBarScale);
+		registerToggleControlCallback(button, [=] {
+			return selectionMode() && *available;
+		});
+		button->toggle(false, anim::type::instant);
+		button->setDuration(st::infoTopBarDuration);
+		button->entity()->setAccessibleName(label);
+		button->entity()->setToolTip(label);
+		button->entity()->clicks(
+		) | rpl::map_to(action) | rpl::start_to_stream(
+			_selectionActionRequests,
+			button->lifetime());
+		return button;
+	};
+	_forwardNoQuote = addMediaAction(
+		_st.mediaForwardNoQuote,
+		SelectionAction::ForwardNoQuote,
+		tr::lng_selected_copy_to_tooltip(tr::now),
+		&_selectedItems.canForwardMedia);
+	_savedMessages = addMediaAction(
+		_st.mediaSavedMessages,
+		SelectionAction::ForwardToSavedMessages,
+		tr::lng_selected_saved_tooltip(tr::now),
+		&_selectedItems.canForwardMedia);
+	_quickCopy = addMediaAction(
+		_st.mediaQuickCopy,
+		SelectionAction::QuickCopy,
+		tr::lng_selected_quick_copy_to(tr::now),
+		&_canQuickCopy);
+	_mergeForward = addMediaAction(
+		_st.mediaMergeForward,
+		SelectionAction::MergeForward,
+		tr::lng_selected_merge_forward(tr::now),
+		&_selectedItems.canMergeForward);
+	_mergeAlbum = addMediaAction(
+		_st.mediaMergeAlbum,
+		SelectionAction::MergeAlbum,
+		tr::lng_selected_merge_here(tr::now),
+		&_selectedItems.canMergeAlbum);
 
 	_delete = wrap(Ui::CreateChild<Ui::FadeWrap<Ui::IconButton>>(
 		this,
@@ -916,8 +933,7 @@ bool TopBar::computeCanDelete() const {
 }
 
 bool TopBar::computeCanQuickCopy() const {
-	return !_selectedItems.stickerPacks
-		&& _selectedItems.canQuickCopy
+	return _selectedItems.canForwardMedia
 		&& !GetEnhancedString("quick_copy_targets").trimmed().isEmpty();
 }
 
@@ -925,11 +941,6 @@ bool TopBar::computeCanForward() const {
 	return _selectedItems.stickerPacks
 		? _selectedItems.stickerPacks->canShare
 		: ranges::all_of(_selectedItems.list, &SelectedItem::canForward);
-}
-
-bool TopBar::computeCanMergeAlbum() const {
-	return !_selectedItems.stickerPacks
-		&& _selectedItems.canMergeAlbum;
 }
 
 bool TopBar::computeCanUnpinStories() const {
@@ -953,7 +964,9 @@ Ui::StringWithNumbers TopBar::generateSelectedText() const {
 	const auto count = _selectedItems.stickerPacks
 		? _selectedItems.stickerPacks->count
 		: int(_selectedItems.list.size());
-	return _selectedItems.title(count);
+	return _selectedItems.title
+		? _selectedItems.title(count)
+		: Ui::StringWithNumbers();
 }
 
 bool TopBar::selectionMode() const {

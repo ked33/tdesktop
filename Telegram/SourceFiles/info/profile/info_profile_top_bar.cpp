@@ -65,6 +65,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/userpic/info_userpic_emoji_builder_common.h"
 #include "info/userpic/info_userpic_emoji_builder_menu_item.h"
 #include "info/info_memento.h"
+#include "info/info_top_bar.h"
 #include "lang/lang_keys.h"
 #include "lottie/lottie_animation.h"
 #include "lottie/lottie_multi_player.h"
@@ -81,7 +82,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/controls/userpic_button.h"
 #include "ui/effects/animated_string.h"
 #include "ui/effects/animations.h"
-#include "ui/effects/numbers_animation.h"
 #include "ui/effects/outline_segments.h"
 #include "ui/effects/round_checkbox.h"
 #include "ui/effects/upload_progress_overlay.h"
@@ -2567,182 +2567,61 @@ void TopBar::setupStandaloneGroupControl(
 	updateTabSwapVisibility();
 }
 
-bool TopBar::tabSelectionMode() const {
-	return !_tabSelectedItems.list.empty();
-}
-
 void TopBar::setTabSelectedItems(SelectedItems &&items) {
-	_tabSelectedItems = std::move(items);
-	const auto mode = tabSelectionMode();
-	if (mode && !_tabSelectionBar) {
+	const auto mode = !items.list.empty();
+	if (!_tabSelectionBar) {
+		if (!mode) {
+			return;
+		}
 		createTabSelectionBar();
 	}
-	if (_tabSelectionBar) {
-		if (mode) {
-			updateTabSelectionState();
-			raiseTabSelectionOverlay();
-		}
-		_tabSelectionBar->toggle(mode, anim::type::normal);
+	if (!mode) {
+		_tabSelectionBar->toggle(false, anim::type::normal);
+	}
+	_tabSelectionControls->setSelectedItems(
+		std::move(items),
+		anim::type::instant);
+	if (mode) {
+		_tabSelectionBar->raise();
+		_tabSelectionBar->toggle(true, anim::type::normal);
 	}
 }
 
 void TopBar::raiseTabSelectionOverlay() {
-	if (!_tabSelectionBar || !tabSelectionMode()) {
-		return;
+	if (_tabSelectionBar && _tabSelectionBar->toggled()) {
+		_tabSelectionBar->raise();
 	}
-	_tabSelectionBar->raise();
 }
 
 void TopBar::createTabSelectionBar() {
 	_tabSelectionBar.create(
 		this,
 		object_ptr<Ui::RpWidget>(this));
-	const auto bar = _tabSelectionBar.data();
-	const auto inner = SetupTabBarBackground(bar, _st.bg, _roundEdges);
-
-	const auto forwardAction = [=](SelectionAction action) {
+	const auto inner = SetupTabBarBackground(
+		_tabSelectionBar.data(),
+		_st.bg,
+		_roundEdges);
+	_tabSelectionControls = Ui::CreateChild<Info::TopBar>(
+		inner,
+		st::infoProfileTabSelectionBar,
+		SelectedItems());
+	_tabSelectionControls->selectionActionRequests(
+	) | rpl::on_next([=](SelectionAction action) {
 		if (const auto onstack = _tabSelectionAction) {
 			onstack(action);
 		}
-	};
-	_tabSelectionCancel = Ui::CreateChild<Ui::IconButton>(
-		inner,
-		_st.mediaCancel);
-	_tabSelectionCancel->setAccessibleName(
-		tr::lng_context_clear_selection(tr::now));
-	_tabSelectionCancel->clicks(
-	) | rpl::on_next([=] {
-		forwardAction(SelectionAction::Clear);
-	}, _tabSelectionCancel->lifetime());
-
-	_tabSelectionText = Ui::CreateChild<Ui::LabelWithNumbers>(
-		inner,
-		_st.title,
-		_st.titlePosition.y(),
-		Ui::StringWithNumbers());
-	_tabSelectionText->resize(0, QWidget::minimumHeight());
-
-	_tabSelectionForward = Ui::CreateChild<Ui::IconButton>(
-		inner,
-		_st.mediaForward);
-	_tabSelectionForward->setAccessibleName(
-		tr::lng_context_forward_selected(tr::now));
-	_tabSelectionForward->clicks(
-	) | rpl::on_next([=] {
-		forwardAction(SelectionAction::Forward);
-	}, _tabSelectionForward->lifetime());
-
-	_tabSelectionDelete = Ui::CreateChild<Ui::IconButton>(
-		inner,
-		_st.mediaDelete);
-	_tabSelectionDelete->setAccessibleName(
-		tr::lng_context_delete_selected(tr::now));
-	_tabSelectionDelete->clicks(
-	) | rpl::on_next([=] {
-		forwardAction(SelectionAction::Delete);
-	}, _tabSelectionDelete->lifetime());
-
-	_tabSelectionStoryInProfile = Ui::CreateChild<Ui::IconButton>(
-		inner,
-		_st.storiesSave);
-	_tabSelectionStoryInProfile->clicks(
-	) | rpl::on_next([=] {
-		const auto allInProfile = ranges::all_of(
-			_tabSelectedItems.list,
-			&SelectedItem::storyInProfile);
-		forwardAction(allInProfile
-			? SelectionAction::ToggleStoryToArchive
-			: SelectionAction::ToggleStoryToProfile);
-	}, _tabSelectionStoryInProfile->lifetime());
-
-	_tabSelectionStoryPin = Ui::CreateChild<Ui::IconButton>(
-		inner,
-		_st.storiesPin);
-	_tabSelectionStoryPin->clicks(
-	) | rpl::on_next([=] {
-		forwardAction(SelectionAction::ToggleStoryPin);
-	}, _tabSelectionStoryPin->lifetime());
-
-	_tabSelectionCancel->show();
-	_tabSelectionText->show();
+	}, _tabSelectionControls->lifetime());
 	updateTabSelectionGeometry();
-	bar->raise();
-}
-
-void TopBar::updateTabSelectionState() {
-	Expects(_tabSelectionBar != nullptr);
-
-	const auto &list = _tabSelectedItems.list;
-	const auto canDelete = ranges::all_of(list, &SelectedItem::canDelete);
-	const auto canForward = ranges::all_of(list, &SelectedItem::canForward);
-	const auto canToggleStoryPin = ranges::all_of(
-		list,
-		&SelectedItem::canToggleStoryPin);
-	const auto allInProfile = ranges::all_of(
-		list,
-		&SelectedItem::storyInProfile);
-	const auto canUnpin = ranges::any_of(
-		list,
-		&SelectedItem::canUnpinStory);
-	_tabSelectionText->setValue(_tabSelectedItems.title
-		? _tabSelectedItems.title(int(list.size()))
-		: Ui::StringWithNumbers());
-	_tabSelectionForward->setVisible(canForward);
-	_tabSelectionDelete->setVisible(canDelete);
-	_tabSelectionStoryInProfile->setVisible(canToggleStoryPin);
-	_tabSelectionStoryInProfile->setIconOverride(
-		(allInProfile
-			? &_st.storiesArchive.icon
-			: &_st.storiesSave.icon),
-		(allInProfile
-			? &_st.storiesArchive.iconOver
-			: &_st.storiesSave.iconOver));
-	_tabSelectionStoryInProfile->setAccessibleName(allInProfile
-		? tr::lng_mediaview_archive_story(tr::now)
-		: tr::lng_mediaview_save_to_profile(tr::now));
-	_tabSelectionStoryPin->setVisible(canToggleStoryPin);
-	_tabSelectionStoryPin->setIconOverride(
-		canUnpin ? &_st.storiesUnpin.icon : nullptr,
-		canUnpin ? &_st.storiesUnpin.iconOver : nullptr);
-	_tabSelectionStoryPin->setAccessibleName(canUnpin
-		? tr::lng_context_unpin_from_top(tr::now)
-		: tr::lng_context_pin_to_top(tr::now));
-	updateTabSelectionGeometry();
+	_tabSelectionControls->show();
 }
 
 void TopBar::updateTabSelectionGeometry() {
 	if (!_tabSelectionBar || width() <= 0) {
 		return;
 	}
-	const auto barHeight = QWidget::minimumHeight();
-	const auto inner = _tabSelectionBar->entity();
-	inner->resize(width(), barHeight);
+	_tabSelectionBar->entity()->resize(width(), QWidget::minimumHeight());
 	_tabSelectionBar->move(0, 0);
-
-	_tabSelectionCancel->moveToLeft(0, 0);
-	auto right = _st.mediaActionsSkip;
-	if (!_tabSelectionDelete->isHidden()) {
-		_tabSelectionDelete->moveToRight(right, 0, inner->width());
-		right += _tabSelectionDelete->width();
-	}
-	if (!_tabSelectionStoryInProfile->isHidden()) {
-		_tabSelectionStoryInProfile->moveToRight(right, 0, inner->width());
-		right += _tabSelectionStoryInProfile->width();
-	}
-	if (!_tabSelectionStoryPin->isHidden()) {
-		_tabSelectionStoryPin->moveToRight(right, 0, inner->width());
-		right += _tabSelectionStoryPin->width();
-	}
-	if (!_tabSelectionForward->isHidden()) {
-		_tabSelectionForward->moveToRight(right, 0, inner->width());
-		right += _tabSelectionForward->width();
-	}
-	const auto left = _tabSelectionCancel->width();
-	const auto available = inner->width() - left - right;
-	if (available > 0) {
-		_tabSelectionText->resizeToNaturalWidth(available);
-		_tabSelectionText->moveToLeft(left, 0);
-	}
+	_tabSelectionControls->resizeToWidth(width());
 }
 
 void TopBar::showTabSearch() {

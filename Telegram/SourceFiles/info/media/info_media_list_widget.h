@@ -276,9 +276,9 @@ private:
 	[[nodiscard]] bool hasSelectedText() const;
 	[[nodiscard]] bool hasSelectedItems() const;
 	void clearSelected();
-	void forwardSelected();
+	void forwardSelected(bool noQuote = false);
 	void forwardItem(GlobalMsgId globalId);
-	void forwardItems(MessageIdsList &&items);
+	void forwardItems(MessageIdsList &&items, bool noQuote = false);
 	void deleteSelected();
 	void toggleStoryPinSelected();
 	void toggleStoryInProfileSelected(bool toProfile);

@@ -8547,61 +8547,56 @@ void ConfirmForwardNoQuoteSelectedItems(not_null<ListWidget*> widget) {
 	});
 }
 
-MessageIdsList ExtractIdsList(const SelectedItems &items) {
-	return ranges::views::all(
-			items
-	) | ranges::views::transform(
-			&SelectedItem::msgId
-	) | ranges::to_vector;
-}
-
-void ConfirmForwardSelectedToSavedMessagesItems(not_null<ListWidget*> widget) {
-	const auto items = widget->getSelectedItems();
-	if (items.empty()) {
+void ForwardSelectedMessagesToSavedMessages(
+		not_null<Window::SessionController*> controller,
+		MessageIdsList ids,
+		FnMut<void()> done) {
+	if (ids.empty()) {
 		return;
 	}
-	for (const auto &item : items) {
-		if (!item.canForward) {
-			return;
-		}
-	}
-	const auto weak = base::make_weak(widget);
-
-	const auto itemsList = ExtractIdsList(items);
-	const auto item = widget->controller()->session().data().message(itemsList[0]);
-	if (!item) {
-		return;
-	}
-	const auto api = &item->history()->peer->session().api();
-	const auto session = &item->history()->peer->session();
-	const auto self = api->session().user()->asUser();
-
-	auto action = Api::SendAction(item->history()->peer->owner().history(self));
+	const auto session = &controller->session();
+	const auto history = session->data().history(session->user());
+	auto action = Api::SendAction(history);
 	action.clearDraft = false;
 	action.generateLocal = false;
-	action.progress = Api::SelectedAction::Start(session,
-		widget->controller()->uiShow(), tr::lng_selected_saved_tooltip(tr::now),
-		int(itemsList.size()));
+	action.progress = Api::SelectedAction::Start(
+		session,
+		controller->uiShow(),
+		tr::lng_selected_saved_tooltip(tr::now),
+		int(ids.size()));
 	const auto progress = action.progress;
-
-	const auto history = item->history()->peer->owner().history(self);
-	auto resolved = history->resolveForwardDraft(Data::ForwardDraft{ .ids = itemsList });
-
+	auto resolved = history->resolveForwardDraft({ .ids = ids });
 	if (resolved.items.empty()) {
-		progress->skip(int(itemsList.size()), u"No available messages"_q);
+		progress->skip(int(ids.size()), u"No available messages"_q);
 	} else {
 		const auto sourceLinks = std::make_shared<Api::SourceLinkTracker>(
 			session,
 			resolved.items,
 			progress);
 		sourceLinks->finish();
-		api->forwardMessages(std::move(resolved), action, [=] {
-			if (const auto strong = weak.get()) {
-				strong->cancelSelection();
-			}
-		}, sourceLinks);
+		session->api().forwardMessages(
+			std::move(resolved),
+			action,
+			std::move(done),
+			sourceLinks);
 	}
 	progress->finish();
+}
+
+void ConfirmForwardSelectedToSavedMessagesItems(not_null<ListWidget*> widget) {
+	const auto items = widget->getSelectedItems();
+	auto ids = MessageIdsList();
+	ids.reserve(items.size());
+	for (const auto &item : items) {
+		if (!item.canForward) {
+			return;
+		}
+		ids.push_back(item.msgId);
+	}
+	ForwardSelectedMessagesToSavedMessages(
+		widget->controller(),
+		std::move(ids),
+		crl::guard(widget, [=] { widget->cancelSelection(); }));
 }
 
 void ConfirmMergeForwardSelectedItems(not_null<ListWidget*> widget) {

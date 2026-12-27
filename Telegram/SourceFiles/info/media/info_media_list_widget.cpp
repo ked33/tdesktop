@@ -494,7 +494,24 @@ void ListWidget::selectionAction(SelectionAction action) {
 			collectSelectedIds(),
 			crl::guard(this, [=] { clearSelected(); }));
 		return;
-	case SelectionAction::Forward: forwardSelected(); return;
+	case SelectionAction::Forward:
+	case SelectionAction::ForwardNoQuote:
+		forwardSelected(action == SelectionAction::ForwardNoQuote);
+		return;
+	case SelectionAction::ForwardToSavedMessages:
+		HistoryView::ForwardSelectedMessagesToSavedMessages(
+			_controller->parentController(),
+			collectSelectedIds(),
+			crl::guard(this, [=] { clearSelected(); }));
+		return;
+	case SelectionAction::MergeForward:
+		if (auto ids = collectSelectedIds(); ids.size() >= 2) {
+			setActionBoxWeak(Window::ShowMergeAlbumMessagesBox(
+				_controller,
+				std::move(ids),
+				crl::guard(this, [=] { clearSelected(); })));
+		}
+		return;
 	case SelectionAction::MergeAlbum:
 		HistoryView::ConfirmMergeAlbumHereSelectedItems(
 			&session(),
@@ -730,23 +747,23 @@ auto ListWidget::collectSelectedItems() const -> SelectedItems {
 		&& (type == Type::Photo
 			|| type == Type::Video
 			|| type == Type::PhotoVideo);
-	items.canQuickCopy = normalMedia
+	items.canForwardMedia = normalMedia
 		&& !items.list.empty()
 		&& ranges::all_of(items.list, &SelectedItem::canForward);
 	if (normalMedia && items.list.size() >= 2) {
-		const auto canSend = topic
-			? Data::CanSendAnything(topic)
-			: Data::CanSendAnything(peer);
-		if (canSend) {
-			const auto mergeable = ranges::count_if(
-				items.list,
-				[](const SelectedItem &entry) {
-					const auto item = MessageByGlobalId(entry.globalId);
-					return item
-						&& Api::ClassifyMergeAlbumKind(item)
-							!= Api::MergeAlbumKind::Skip;
-				});
-			items.canMergeAlbum = (mergeable >= 2);
+		const auto mergeable = ranges::count_if(
+			items.list,
+			[](const SelectedItem &entry) {
+				const auto item = MessageByGlobalId(entry.globalId);
+				return item
+					&& Api::ClassifyMergeAlbumKind(item)
+						!= Api::MergeAlbumKind::Skip;
+			});
+		if (mergeable >= 2) {
+			items.canMergeForward = items.canForwardMedia;
+			items.canMergeAlbum = topic
+				? Data::CanSendAnything(topic)
+				: Data::CanSendAnything(peer);
 		}
 	}
 	if (_controller->storiesPeer() && items.list.size() > 1) {
@@ -1870,9 +1887,9 @@ void ListWidget::contextMenuEvent(QContextMenuEvent *e) {
 			: ContextMenuSource::Other);
 }
 
-void ListWidget::forwardSelected() {
+void ListWidget::forwardSelected(bool noQuote) {
 	if (auto items = collectSelectedIds(); !items.empty()) {
-		forwardItems(std::move(items));
+		forwardItems(std::move(items), noQuote);
 	}
 }
 
@@ -1885,7 +1902,7 @@ void ListWidget::forwardItem(GlobalMsgId globalId) {
 	}
 }
 
-void ListWidget::forwardItems(MessageIdsList &&items) {
+void ListWidget::forwardItems(MessageIdsList &&items, bool noQuote) {
 	if (_controller->storiesPeer()) {
 		if (items.size() == 1 && IsStoryMsgId(items.front().msg)) {
 			const auto id = items.front();
@@ -1903,7 +1920,7 @@ void ListWidget::forwardItems(MessageIdsList &&items) {
 		setActionBoxWeak(Window::ShowNewForwardMessagesBox(
 			_controller,
 			std::move(items),
-			false,
+			noQuote,
 			std::move(callback)));
 	}
 }

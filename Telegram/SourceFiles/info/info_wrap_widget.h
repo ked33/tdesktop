@@ -83,14 +83,18 @@ struct SelectedItems {
 	Fn<Ui::StringWithNumbers(int)> title;
 	std::vector<SelectedItem> list;
 	std::optional<SelectedStickerPacks> stickerPacks;
-	bool canQuickCopy = false;
+	bool canForwardMedia = false;
+	bool canMergeForward = false;
 	bool canMergeAlbum = false;
 };
 
 enum class SelectionAction {
 	Clear,
 	QuickCopy,
+	MergeForward,
 	Forward,
+	ForwardNoQuote,
+	ForwardToSavedMessages,
 	MergeAlbum,
 	Delete,
 	Archive,

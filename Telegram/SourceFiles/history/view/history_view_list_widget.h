@@ -1321,6 +1321,10 @@ void ConfirmDeleteSelectedItems(not_null<ListWidget*> widget);
 void ConfirmOldForwardSelectedItems(not_null<ListWidget*> widget);
 void ConfirmForwardSelectedItems(not_null<ListWidget*> widget);
 void ConfirmForwardNoQuoteSelectedItems(not_null<ListWidget*> widget);
+void ForwardSelectedMessagesToSavedMessages(
+	not_null<Window::SessionController*> controller,
+	MessageIdsList ids,
+	FnMut<void()> done);
 void ConfirmForwardSelectedToSavedMessagesItems(not_null<ListWidget*> widget);
 void ConfirmMergeForwardSelectedItems(not_null<ListWidget*> widget);
 void ConfirmMergeAlbumHereSelectedItems(

@@ -23,10 +23,6 @@ class List;
 struct Content;
 } // namespace Dialogs::Stories
 
-namespace Window {
-class SessionNavigation;
-} // namespace Window
-
 namespace Ui {
 class AbstractButton;
 class IconButton;
@@ -51,7 +47,6 @@ class TopBar : public Ui::RpWidget {
 public:
 	TopBar(
 		QWidget *parent,
-		not_null<Window::SessionNavigation*> navigation,
 		const style::InfoTopBar &st,
 		SelectedItems &&items);
 
@@ -90,7 +85,9 @@ public:
 		bool startsFocused);
 	bool focusSearchField();
 
-	void setSelectedItems(SelectedItems &&items);
+	void setSelectedItems(
+		SelectedItems &&items,
+		anim::type animated = anim::type::normal);
 	SelectedItems takeSelectedItems();
 
 	[[nodiscard]] auto selectionActionRequests() const
@@ -128,7 +125,6 @@ private:
 	[[nodiscard]] bool computeCanDelete() const;
 	[[nodiscard]] bool computeCanQuickCopy() const;
 	[[nodiscard]] bool computeCanForward() const;
-	[[nodiscard]] bool computeCanMergeAlbum() const;
 	[[nodiscard]] bool computeCanUnpinStories() const;
 	[[nodiscard]] bool computeCanToggleStoryPin() const;
 	[[nodiscard]] bool computeAllStoriesInProfile() const;
@@ -152,8 +148,6 @@ private:
 	template <typename Widget, typename IsVisible>
 	void registerToggleControlCallback(Widget *widget, IsVisible &&callback);
 
-	const not_null<Window::SessionNavigation*> _navigation;
-
 	const style::InfoTopBar &_st;
 	std::optional<Ui::RoundRect> _roundRect;
 	QPointer<Ui::FadeWrap<Ui::IconButton>> _back;
@@ -174,14 +168,16 @@ private:
 	bool _canDelete = false;
 	bool _canQuickCopy = false;
 	bool _canForward = false;
-	bool _canMergeAlbum = false;
 	bool _canToggleStoryPin = false;
 	bool _canUnpinStories = false;
 	bool _allStoriesInProfile = false;
 	QPointer<Ui::FadeWrap<Ui::IconButton>> _cancelSelection;
 	QPointer<Ui::FadeWrap<Ui::LabelWithNumbers>> _selectionText;
 	QPointer<Ui::FadeWrap<Ui::IconButton>> _forward;
+	QPointer<Ui::FadeWrap<Ui::IconButton>> _forwardNoQuote;
+	QPointer<Ui::FadeWrap<Ui::IconButton>> _savedMessages;
 	QPointer<Ui::FadeWrap<Ui::IconButton>> _quickCopy;
+	QPointer<Ui::FadeWrap<Ui::IconButton>> _mergeForward;
 	QPointer<Ui::FadeWrap<Ui::IconButton>> _mergeAlbum;
 	QPointer<Ui::FadeWrap<Ui::IconButton>> _delete;
 	QPointer<Ui::FadeWrap<Ui::IconButton>> _archive;
