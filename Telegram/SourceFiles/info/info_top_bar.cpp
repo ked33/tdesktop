@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/info_top_bar.h"
 
 #include "boxes/delete_messages_box.h"
+#include "core/enhanced_settings.h"
 #include "dialogs/ui/dialogs_stories_list.h"
 #include "info/profile/info_profile_values.h"
 #include "info/info_controller.h"
@@ -450,6 +451,14 @@ void TopBar::updateSelectionControlsGeometry(int newWidth) {
 		_delete->moveToRight(right, 0, newWidth);
 		right += _delete->width();
 	}
+	if (_canMergeAlbum) {
+		_mergeAlbum->moveToRight(right, 0, newWidth);
+		right += _mergeAlbum->width();
+	}
+	if (_canQuickCopy) {
+		_quickCopy->moveToRight(right, 0, newWidth);
+		right += _quickCopy->width();
+	}
 	if (_selectedItems.stickerPacks) {
 		_archive->moveToRight(right, 0, newWidth);
 		right += _archive->width();
@@ -637,7 +646,9 @@ void TopBar::setSelectedItems(SelectedItems &&items) {
 
 SelectedItems TopBar::takeSelectedItems() {
 	_canDelete = false;
+	_canQuickCopy = false;
 	_canForward = false;
+	_canMergeAlbum = false;
 	return std::move(_selectedItems);
 }
 
@@ -649,17 +660,23 @@ void TopBar::updateSelectionState() {
 	Expects(_selectionText
 		&& _delete
 		&& _forward
+		&& _quickCopy
+		&& _mergeAlbum
 		&& _toggleStoryInProfile
 		&& _toggleStoryPin);
 
 	_canDelete = computeCanDelete();
+	_canQuickCopy = computeCanQuickCopy();
 	_canForward = computeCanForward();
+	_canMergeAlbum = computeCanMergeAlbum();
 	_canUnpinStories = computeCanUnpinStories();
 	_canToggleStoryPin = computeCanToggleStoryPin();
 	_allStoriesInProfile = computeAllStoriesInProfile();
 	_selectionText->entity()->setValue(generateSelectedText());
 	_delete->toggle(_canDelete, anim::type::instant);
+	_quickCopy->toggle(_canQuickCopy, anim::type::instant);
 	_forward->toggle(_canForward, anim::type::instant);
+	_mergeAlbum->toggle(_canMergeAlbum, anim::type::instant);
 	_toggleStoryInProfile->toggle(_canToggleStoryPin, anim::type::instant);
 	_toggleStoryInProfile->entity()->setIconOverride(
 		(_allStoriesInProfile
@@ -688,6 +705,8 @@ void TopBar::updatePackSelectionControls() {
 	const auto sending = packs && packs->sending;
 	_cancelSelection->entity()->setDisabled(sending);
 	_forward->entity()->setDisabled(sending);
+	_quickCopy->entity()->setDisabled(sending);
+	_mergeAlbum->entity()->setDisabled(sending);
 	_delete->entity()->setDisabled(sending);
 	_archive->entity()->setDisabled(sending);
 	const auto share = packs
@@ -705,7 +724,9 @@ void TopBar::createSelectionControls() {
 		return created;
 	};
 	_canDelete = computeCanDelete();
+	_canQuickCopy = computeCanQuickCopy();
 	_canForward = computeCanForward();
+	_canMergeAlbum = computeCanMergeAlbum();
 	_canUnpinStories = computeCanUnpinStories();
 	_canToggleStoryPin = computeCanToggleStoryPin();
 	_allStoriesInProfile = computeAllStoriesInProfile();
@@ -758,6 +779,44 @@ void TopBar::createSelectionControls() {
 		_selectionActionRequests,
 		_cancelSelection->lifetime());
 	_forward->entity()->setVisible(_canForward);
+
+	_quickCopy = wrap(Ui::CreateChild<Ui::FadeWrap<Ui::IconButton>>(
+		this,
+		object_ptr<Ui::IconButton>(this, _st.mediaQuickCopy),
+		st::infoTopBarScale));
+	registerToggleControlCallback(
+		_quickCopy.data(),
+		[this] { return selectionMode() && _canQuickCopy; });
+	_quickCopy->setDuration(st::infoTopBarDuration);
+	_quickCopy->entity()->setAccessibleName(
+		tr::lng_selected_quick_copy_to(tr::now));
+	_quickCopy->entity()->setToolTip(tr::lng_selected_quick_copy_to(tr::now));
+	_quickCopy->entity()->clicks(
+	) | rpl::map_to(
+		SelectionAction::QuickCopy
+	) | rpl::start_to_stream(
+		_selectionActionRequests,
+		_cancelSelection->lifetime());
+	_quickCopy->entity()->setVisible(_canQuickCopy);
+
+	_mergeAlbum = wrap(Ui::CreateChild<Ui::FadeWrap<Ui::IconButton>>(
+		this,
+		object_ptr<Ui::IconButton>(this, _st.mediaMergeAlbum),
+		st::infoTopBarScale));
+	registerToggleControlCallback(
+		_mergeAlbum.data(),
+		[this] { return selectionMode() && _canMergeAlbum; });
+	_mergeAlbum->setDuration(st::infoTopBarDuration);
+	_mergeAlbum->entity()->setAccessibleName(
+		tr::lng_selected_merge_here(tr::now));
+	_mergeAlbum->entity()->setToolTip(tr::lng_selected_merge_here(tr::now));
+	_mergeAlbum->entity()->clicks(
+	) | rpl::map_to(
+		SelectionAction::MergeAlbum
+	) | rpl::start_to_stream(
+		_selectionActionRequests,
+		_cancelSelection->lifetime());
+	_mergeAlbum->entity()->setVisible(_canMergeAlbum);
 
 	_delete = wrap(Ui::CreateChild<Ui::FadeWrap<Ui::IconButton>>(
 		this,
@@ -856,10 +915,21 @@ bool TopBar::computeCanDelete() const {
 		: ranges::all_of(_selectedItems.list, &SelectedItem::canDelete);
 }
 
+bool TopBar::computeCanQuickCopy() const {
+	return !_selectedItems.stickerPacks
+		&& _selectedItems.canQuickCopy
+		&& !GetEnhancedString("quick_copy_targets").trimmed().isEmpty();
+}
+
 bool TopBar::computeCanForward() const {
 	return _selectedItems.stickerPacks
 		? _selectedItems.stickerPacks->canShare
 		: ranges::all_of(_selectedItems.list, &SelectedItem::canForward);
+}
+
+bool TopBar::computeCanMergeAlbum() const {
+	return !_selectedItems.stickerPacks
+		&& _selectedItems.canMergeAlbum;
 }
 
 bool TopBar::computeCanUnpinStories() const {

@@ -126,7 +126,9 @@ private:
 	[[nodiscard]] bool searchMode() const;
 	[[nodiscard]] Ui::StringWithNumbers generateSelectedText() const;
 	[[nodiscard]] bool computeCanDelete() const;
+	[[nodiscard]] bool computeCanQuickCopy() const;
 	[[nodiscard]] bool computeCanForward() const;
+	[[nodiscard]] bool computeCanMergeAlbum() const;
 	[[nodiscard]] bool computeCanUnpinStories() const;
 	[[nodiscard]] bool computeCanToggleStoryPin() const;
 	[[nodiscard]] bool computeAllStoriesInProfile() const;
@@ -170,13 +172,17 @@ private:
 
 	SelectedItems _selectedItems;
 	bool _canDelete = false;
+	bool _canQuickCopy = false;
 	bool _canForward = false;
+	bool _canMergeAlbum = false;
 	bool _canToggleStoryPin = false;
 	bool _canUnpinStories = false;
 	bool _allStoriesInProfile = false;
 	QPointer<Ui::FadeWrap<Ui::IconButton>> _cancelSelection;
 	QPointer<Ui::FadeWrap<Ui::LabelWithNumbers>> _selectionText;
 	QPointer<Ui::FadeWrap<Ui::IconButton>> _forward;
+	QPointer<Ui::FadeWrap<Ui::IconButton>> _quickCopy;
+	QPointer<Ui::FadeWrap<Ui::IconButton>> _mergeAlbum;
 	QPointer<Ui::FadeWrap<Ui::IconButton>> _delete;
 	QPointer<Ui::FadeWrap<Ui::IconButton>> _archive;
 	QPointer<Ui::FadeWrap<Ui::IconButton>> _toggleStoryInProfile;

@@ -47,6 +47,8 @@ InfoTopBar {
 	mediaCancel: IconButton;
 	mediaActionsSkip: pixels;
 	mediaForward: IconButton;
+	mediaQuickCopy: IconButton;
+	mediaMergeAlbum: IconButton;
 	mediaDelete: IconButton;
 	storiesSave: IconButton;
 	storiesArchive: IconButton;
@@ -211,6 +213,14 @@ infoTopBarDelete: IconButton(infoTopBarForward) {
 	icon: icon {{ "info/info_media_delete", boxTitleCloseFg }};
 	iconOver: icon {{ "info/info_media_delete", boxTitleCloseFgOver }};
 }
+infoTopBarQuickCopy: IconButton(infoTopBarForward) {
+	icon: icon {{ "menu/quick_copy", boxTitleCloseFg }};
+	iconOver: icon {{ "menu/quick_copy", boxTitleCloseFgOver }};
+}
+infoTopBarMergeAlbum: IconButton(infoTopBarForward) {
+	icon: icon {{ "menu/merge_album", boxTitleCloseFg }};
+	iconOver: icon {{ "menu/merge_album", boxTitleCloseFgOver }};
+}
 infoTopBarSaveStories: IconButton(infoTopBarForward) {
 	icon: icon {{ "info/info_stories_to_profile", boxTitleCloseFg }};
 	iconOver: icon {{ "info/info_stories_to_profile", boxTitleCloseFgOver }};
@@ -249,6 +259,8 @@ infoTopBar: InfoTopBar {
 	mediaCancel: infoTopBarMediaCancel;
 	mediaActionsSkip: 4px;
 	mediaForward: infoTopBarForward;
+	mediaQuickCopy: infoTopBarQuickCopy;
+	mediaMergeAlbum: infoTopBarMergeAlbum;
 	mediaDelete: infoTopBarDelete;
 	storiesSave: infoTopBarSaveStories;
 	storiesArchive: infoTopBarArchiveStories;
@@ -327,6 +339,14 @@ infoLayerTopBarDelete: IconButton(infoLayerTopBarForward) {
 	icon: icon {{ "info/info_media_delete", boxTitleCloseFg }};
 	iconOver: icon {{ "info/info_media_delete", boxTitleCloseFgOver }};
 }
+infoLayerTopBarQuickCopy: IconButton(infoLayerTopBarForward) {
+	icon: icon {{ "menu/quick_copy", boxTitleCloseFg }};
+	iconOver: icon {{ "menu/quick_copy", boxTitleCloseFgOver }};
+}
+infoLayerTopBarMergeAlbum: IconButton(infoLayerTopBarForward) {
+	icon: icon {{ "menu/merge_album", boxTitleCloseFg }};
+	iconOver: icon {{ "menu/merge_album", boxTitleCloseFgOver }};
+}
 infoLayerTopBarSaveStories: IconButton(infoLayerTopBarForward) {
 	icon: icon {{ "info/info_stories_to_profile", boxTitleCloseFg }};
 	iconOver: icon {{ "info/info_stories_to_profile", boxTitleCloseFgOver }};
@@ -354,6 +374,8 @@ infoLayerTopBar: InfoTopBar(infoTopBar) {
 	mediaCancel: infoLayerTopBarMediaCancel;
 	mediaActionsSkip: 6px;
 	mediaForward: infoLayerTopBarForward;
+	mediaQuickCopy: infoLayerTopBarQuickCopy;
+	mediaMergeAlbum: infoLayerTopBarMergeAlbum;
 	mediaDelete: infoLayerTopBarDelete;
 	storiesSave: infoLayerTopBarSaveStories;
 	storiesArchive: infoLayerTopBarArchiveStories;

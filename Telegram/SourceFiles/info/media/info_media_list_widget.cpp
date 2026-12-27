@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "info/media/info_media_list_widget.h"
 
+#include "api/api_merge_album.h"
 #include "base/platform/base_platform_info.h"
 #include "base/call_delayed.h"
 #include "base/weak_ptr.h"
@@ -29,6 +30,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/media/history_view_save_document_action.h"
 #include "history/view/history_view_context_menu.h"
 #include "history/view/history_view_cursor_state.h"
+#include "history/view/history_view_list_widget.h"
 #include "history/view/history_view_service_message.h"
 #include "history/history.h"
 #include "history/history_item.h"
@@ -486,7 +488,20 @@ bool ListWidget::hasRows() const {
 void ListWidget::selectionAction(SelectionAction action) {
 	switch (action) {
 	case SelectionAction::Clear: clearSelected(); return;
+	case SelectionAction::QuickCopy:
+		HistoryView::QuickCopySelectedMessages(
+			_controller->parentController(),
+			collectSelectedIds(),
+			crl::guard(this, [=] { clearSelected(); }));
+		return;
 	case SelectionAction::Forward: forwardSelected(); return;
+	case SelectionAction::MergeAlbum:
+		HistoryView::ConfirmMergeAlbumHereSelectedItems(
+			&session(),
+			_controller->parentController()->uiShow(),
+			collectSelectedIds(),
+			crl::guard(this, [=] { clearSelected(); }));
+		return;
 	case SelectionAction::Delete: deleteSelected(); return;
 	case SelectionAction::ToggleStoryToProfile:
 		toggleStoryInProfileSelected(true);
@@ -707,6 +722,32 @@ auto ListWidget::collectSelectedItems() const -> SelectedItems {
 			_selected.end(),
 			std::back_inserter(items.list),
 			transformation);
+	}
+	const auto peer = _controller->key().peer();
+	const auto topic = _controller->key().topic();
+	const auto type = _provider->type();
+	const auto normalMedia = dynamic_cast<Provider*>(_provider.get())
+		&& (type == Type::Photo
+			|| type == Type::Video
+			|| type == Type::PhotoVideo);
+	items.canQuickCopy = normalMedia
+		&& !items.list.empty()
+		&& ranges::all_of(items.list, &SelectedItem::canForward);
+	if (normalMedia && items.list.size() >= 2) {
+		const auto canSend = topic
+			? Data::CanSendAnything(topic)
+			: Data::CanSendAnything(peer);
+		if (canSend) {
+			const auto mergeable = ranges::count_if(
+				items.list,
+				[](const SelectedItem &entry) {
+					const auto item = MessageByGlobalId(entry.globalId);
+					return item
+						&& Api::ClassifyMergeAlbumKind(item)
+							!= Api::MergeAlbumKind::Skip;
+				});
+			items.canMergeAlbum = (mergeable >= 2);
+		}
 	}
 	if (_controller->storiesPeer() && items.list.size() > 1) {
 		// Don't allow forwarding more than one story.

@@ -8625,7 +8625,26 @@ void ConfirmMergeAlbumHereSelectedItems(not_null<ListWidget*> widget) {
 	if (ids.empty()) {
 		return;
 	}
-	const auto session = &widget->session();
+	const auto weak = base::make_weak(widget);
+	ConfirmMergeAlbumHereSelectedItems(
+		&widget->session(),
+		widget->controller()->uiShow(),
+		ids,
+		[=] {
+			if (const auto strong = weak.get()) {
+				strong->cancelSelection();
+			}
+		});
+}
+
+void ConfirmMergeAlbumHereSelectedItems(
+	not_null<Main::Session*> session,
+	std::shared_ptr<Ui::Show> show,
+	MessageIdsList ids,
+	Fn<void()> done) {
+	if (ids.empty()) {
+		return;
+	}
 	const auto items = session->data().idsToItems(ids);
 	if (items.empty()) {
 		return;
@@ -8638,8 +8657,6 @@ void ConfirmMergeAlbumHereSelectedItems(not_null<ListWidget*> widget) {
 		action.replyTo.topicRootId = first->topicRootId();
 	}
 	action.clearDraft = false;
-	const auto weak = base::make_weak(widget);
-	const auto show = widget->controller()->uiShow();
 	const auto progress = Api::SelectedAction::Start(session, show,
 		tr::lng_selected_merge_here(tr::now), int(ids.size()));
 	action.progress = progress;
@@ -8651,8 +8668,8 @@ void ConfirmMergeAlbumHereSelectedItems(not_null<ListWidget*> widget) {
 				progress->skip(int(result.sentSourceIds.size()), u"Sources retained after failure"_q);
 			}
 		});
-		if (const auto strong = weak.get()) {
-			strong->cancelSelection();
+		if (done) {
+			done();
 		}
 		progress->finish();
 	});
