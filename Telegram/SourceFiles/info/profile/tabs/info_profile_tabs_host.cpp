@@ -676,7 +676,11 @@ void TabsHost::activateTab(const QString &id, bool animated) {
 					_scrollToRequests.fire({ restore, -1 });
 				};
 				fire();
-				InvokeQueued(this, fire);
+				InvokeQueued(this, [=, top = _visibleTop] {
+					if (_activeId == id && _visibleTop == top) {
+						fire();
+					}
+				});
 			}
 		}
 		if (animated) {

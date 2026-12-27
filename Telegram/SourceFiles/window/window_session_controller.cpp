@@ -3165,12 +3165,17 @@ void SessionController::showCalendar(ShowCalendarDescriptor &&descriptor) {
 		}
 		return QDate();
 	}();
+	const auto hasMediaFilter = descriptor.mediaPhoto || descriptor.mediaVideo;
+	const auto mediaJump = hasMediaFilter && descriptor.customJump;
+	const auto filterMedia = mediaJump && EnhancedSettings::MediaCalendarEnabled();
 	const auto minPeerDate = [&] {
 		const auto startDate = [&] {
 			// Telegram was launched in August 2013 :)
 			return QDate(2013, 8, 1);
 		};
-		if (topic) {
+		if (filterMedia && (descriptor.migratedPeerId || history->isEmpty())) {
+			return startDate();
+		} else if (topic) {
 			return base::unixtime::parse(topic->creationDate()).date();
 		} else if (const auto chat = history->peer->migrateFrom()) {
 			if (const auto history = chat->owner().historyLoaded(chat)) {
@@ -3255,9 +3260,6 @@ void SessionController::showCalendar(ShowCalendarDescriptor &&descriptor) {
 			button->setPointerCursor(false);
 		}
 	};
-	const auto hasMediaFilter = descriptor.mediaPhoto || descriptor.mediaVideo;
-	const auto mediaJump = hasMediaFilter && performJump;
-	const auto filterMedia = mediaJump && EnhancedSettings::MediaCalendarEnabled();
 	const auto lastDate = (filterMedia && !maxPeerDate.isValid())
 		? QDate::currentDate()
 		: maxPeerDate;
@@ -3274,7 +3276,10 @@ void SessionController::showCalendar(ShowCalendarDescriptor &&descriptor) {
 				? Storage::SharedMediaType::Photo
 				: Storage::SharedMediaType::Video);
 		if (filterMedia) {
-			search->filterMediaDates(minPeerDate, lastDate);
+			search->filterMediaDates(
+				minPeerDate,
+				lastDate,
+				descriptor.migratedPeerId);
 			loadMonths = [=](Ui::CalendarMonthsCallback done) {
 				search->availableMonths(std::move(done));
 				return rpl::lifetime([=] { search->cancelMonthsRequest(); });
@@ -3301,8 +3306,8 @@ void SessionController::showCalendar(ShowCalendarDescriptor &&descriptor) {
 			customJump = [=](const QDate &d, Fn<void()> close) {
 				const auto date = base::unixtime::serialize(
 					QDateTime(d, QTime()));
-				if (const auto msgId = search->resolveMsgIdByDate(date)) {
-					performJump(FullMsgId(history->peer->id, *msgId), close);
+				if (const auto id = search->resolveMsgIdByDate(date)) {
+					performJump(id, close);
 				}
 			};
 		}

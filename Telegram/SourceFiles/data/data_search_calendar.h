@@ -56,12 +56,12 @@ public:
 	using MonthsCallback = Fn<void(std::optional<std::vector<QDate>>)>;
 	using DaysCallback = Fn<void(std::vector<DayThumbnail>, bool)>;
 
-	void filterMediaDates(QDate first, QDate last);
+	void filterMediaDates(QDate first, QDate last, PeerId migrated);
 	void availableMonths(MonthsCallback done);
 	void cancelMonthsRequest();
 	void monthThumbnails(TimeId date, DaysCallback onFinish);
 
-	[[nodiscard]] std::optional<MsgId> resolveMsgIdByDate(TimeId date) const;
+	[[nodiscard]] FullMsgId resolveMsgIdByDate(TimeId date) const;
 
 private:
 	struct MonthKey {
@@ -96,7 +96,8 @@ private:
 		bool deferred = false;
 	};
 
-	[[nodiscard]] std::optional<MonthKey> requestingNewest() const;
+	void requestMonth(const MonthKey &key, DaysCallback onFinish);
+	[[nodiscard]] std::optional<MonthKey> requestingNewest(PeerId peer) const;
 	void sendDeferredRequests();
 
 	[[nodiscard]] std::vector<DayThumbnail> thumbnails(
@@ -114,9 +115,8 @@ private:
 		TimeId offsetDate,
 		bool noMoreData);
 	void finishMonth(MonthData &data, bool success = true);
-	void indexMonths(
-		const std::vector<CalendarPeriod> &periods,
-		MonthState next);
+	void indexMonths(const std::vector<CalendarPeriod> &periods);
+	void advanceMonths(MsgId next);
 	void performMonthRequest(const MonthKey &key);
 	void processMonthData(
 		const MonthKey &key,
@@ -132,7 +132,9 @@ private:
 
 	QDate _firstDay;
 	QDate _lastDay;
-	MonthState _monthsOffset;
+	PeerId _migratedPeerId;
+	PeerId _monthsPeer;
+	MsgId _monthsOffset;
 	base::flat_set<QDate> _mediaMonths;
 	mtpRequestId _monthsRequestId = 0;
 

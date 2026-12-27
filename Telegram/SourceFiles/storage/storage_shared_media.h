@@ -207,6 +207,12 @@ struct SharedMediaKey {
 
 };
 
+struct SharedMediaPosition {
+	FullMsgId item;
+	int shift = 0;
+	int limit = 0;
+};
+
 struct SharedMediaQuery {
 	SharedMediaQuery(
 		SharedMediaKey key,

@@ -52,7 +52,7 @@ public:
 
 	void setSearchQuery(QString query) override;
 
-	void jumpToMessage(MsgId, Fn<void(FullMsgId)> done) override;
+	void jumpToMessage(UniversalMsgId id, Fn<void(FullMsgId)> done) override;
 
 	[[nodiscard]] bool anchorWhileAtTop() override;
 
@@ -75,6 +75,9 @@ public:
 
 	int64 scrollTopStatePosition(not_null<HistoryItem*> item) override;
 	HistoryItem *scrollTopStateItem(ListScrollTopState state) override;
+	[[nodiscard]] bool remembersPosition() const;
+	void rememberPosition(ListScrollTopState state);
+	bool restorePosition(Fn<void(ListScrollTopState)> restoreScrollState);
 	void saveState(
 		not_null<Memento*> memento,
 		ListScrollTopState scrollState) override;
@@ -93,6 +96,7 @@ private:
 		not_null<const BaseLayout*> previous) override;
 
 	[[nodiscard]] bool isPossiblyMyPeerId(PeerId peerId) const;
+	[[nodiscard]] Storage::SharedMediaKey positionKey() const;
 	[[nodiscard]] FullMsgId computeFullId(UniversalMsgId universalId) const;
 	[[nodiscard]] BaseLayout *getLayout(
 		UniversalMsgId universalId,

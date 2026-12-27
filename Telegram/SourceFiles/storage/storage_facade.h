@@ -24,6 +24,7 @@ struct SharedMediaUnloadThread;
 struct SharedMediaUnloadAllTopics;
 struct SharedMediaQuery;
 struct SharedMediaKey;
+struct SharedMediaPosition;
 using SharedMediaResult = SparseIdsListResult;
 struct SharedMediaSliceUpdate;
 
@@ -53,6 +54,11 @@ public:
 	rpl::producer<SharedMediaResult> query(SharedMediaQuery &&query) const;
 	SharedMediaResult snapshot(const SharedMediaQuery &query) const;
 	bool empty(const SharedMediaKey &key) const;
+	[[nodiscard]] SharedMediaPosition sharedMediaPosition(
+		const SharedMediaKey &key) const;
+	void setSharedMediaPosition(
+		const SharedMediaKey &key,
+		SharedMediaPosition position);
 	rpl::producer<SharedMediaSliceUpdate> sharedMediaSliceUpdated() const;
 	rpl::producer<SharedMediaRemoveOne> sharedMediaOneRemoved() const;
 	rpl::producer<SharedMediaRemoveAll> sharedMediaAllRemoved() const;

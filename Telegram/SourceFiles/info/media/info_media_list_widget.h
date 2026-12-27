@@ -436,6 +436,7 @@ private:
 	const std::unique_ptr<DateBadge> _dateBadge;
 	int _topOverlayHeight = 0;
 	int _externalViewportHeight = 0;
+	bool _restoreTabPosition = true;
 
 	int _selectedLimit = 0;
 	int _storiesAddToAlbumId = 0;

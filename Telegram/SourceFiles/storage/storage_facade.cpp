@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "storage/storage_facade.h"
 
+#include "base/flat_map.h"
 #include "storage/storage_shared_media.h"
 #include "storage/storage_user_photos.h"
 
@@ -38,6 +39,8 @@ public:
 	void replace(UserPhotosReplace &&query);
 	rpl::producer<UserPhotosResult> query(UserPhotosQuery &&query) const;
 	rpl::producer<UserPhotosSliceUpdate> userPhotosSliceUpdated() const;
+
+	base::flat_map<SharedMediaKey, SharedMediaPosition> mediaPositions;
 
 private:
 	SharedMedia _sharedMedia;
@@ -138,6 +141,23 @@ rpl::producer<UserPhotosSliceUpdate> Facade::Impl::userPhotosSliceUpdated() cons
 }
 
 Facade::Facade() : _impl(std::make_unique<Impl>()) {
+}
+
+SharedMediaPosition Facade::sharedMediaPosition(
+		const SharedMediaKey &key) const {
+	const auto &positions = _impl->mediaPositions;
+	const auto i = positions.find(key);
+	return (i != end(positions)) ? i->second : SharedMediaPosition();
+}
+
+void Facade::setSharedMediaPosition(
+		const SharedMediaKey &key,
+		SharedMediaPosition position) {
+	if (position.item) {
+		_impl->mediaPositions[key] = position;
+	} else {
+		_impl->mediaPositions.remove(key);
+	}
 }
 
 void Facade::add(SharedMediaAddNew &&query) {

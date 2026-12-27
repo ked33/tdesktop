@@ -243,15 +243,18 @@ void ListWidget::start() {
 	} else {
 		trackSession(&session());
 
-		(_controller->key().isGlobalMedia()
-			? _controller->searchQueryValue()
-			: _controller->mediaSourceQueryValue()
-		) | rpl::on_next([this] {
-			restart();
-		}, lifetime());
+		const auto media = dynamic_cast<Provider*>(_provider.get());
+		if (!media || !media->remembersPosition()
+			|| !dynamic_cast<Controller*>(_controller.get())) {
+			(_controller->key().isGlobalMedia()
+				? _controller->searchQueryValue()
+				: _controller->mediaSourceQueryValue()
+			) | rpl::on_next([this] {
+				restart();
+			}, lifetime());
+		}
 
-		if (dynamic_cast<Provider*>(_provider.get())
-			|| globalMediaProvider()) {
+		if (media || globalMediaProvider()) {
 			session().data().itemViewRefreshRequest(
 			) | rpl::on_next([=](not_null<const HistoryItem*> item) {
 				const auto layout = _provider->lookupLayout(item);
@@ -1197,7 +1200,7 @@ void ListWidget::checkMoveToOtherViewer() {
 	if (width() <= 0
 		|| visibleHeight <= 0
 		|| _sections.empty()
-		|| _scrollTopState.item) {
+		|| _scrollTopState.position) {
 		return;
 	}
 
@@ -1263,7 +1266,7 @@ ListScrollTopState ListWidget::countScrollState(QPoint anchor) const {
 }
 
 void ListWidget::saveScrollState() {
-	if (!_scrollTopState.item) {
+	if (!_scrollTopState.position) {
 		_scrollTopState = countScrollState();
 	}
 }
@@ -3152,6 +3155,13 @@ void ListWidget::finishShiftAnimations() {
 }
 
 ListWidget::~ListWidget() {
+	if (const auto media = dynamic_cast<Provider*>(_provider.get())
+		; media && media->remembersPosition()
+		&& !_trackedSessions.empty() && !_sections.empty()
+		&& (!_externalViewportHeight || _topOverlayHeight)
+		&& !_scrollTopState.position) {
+		media->rememberPosition(countScrollState());
+	}
 	if (_contextMenu) {
 		// We don't want it to be called after ListWidget is destroyed.
 		_contextMenu->setDestroyedCallback(nullptr);
@@ -3159,11 +3169,9 @@ ListWidget::~ListWidget() {
 }
 
 void ListWidget::jumpToMessage(MsgId msgId) {
+	_restoreTabPosition = false;
 	_provider->jumpToMessage(msgId, [=](FullMsgId fullId) {
-		if (const auto i = session().data().message(fullId)) {
-			_scrollTopState.position = _provider->scrollTopStatePosition(i);
-			_scrollTopState.item = i;
-		}
+		_scrollTopState = { .position = GetUniversalId(fullId).bare };
 	});
 }
 
@@ -3171,6 +3179,18 @@ void ListWidget::setTopOverlayHeight(int height) {
 	if (_topOverlayHeight != height) {
 		_topOverlayHeight = height;
 		update(_dateBadge->rect);
+		const auto media = dynamic_cast<Provider*>(_provider.get());
+		if (height && _restoreTabPosition
+			&& media && media->remembersPosition()) {
+			InvokeQueued(this, [=] {
+				if (_topOverlayHeight && !parentWidget()->isHidden()
+					&& base::take(_restoreTabPosition)) {
+					media->restorePosition([=](ListScrollTopState state) {
+						_scrollTopState = state;
+					});
+				}
+			});
+		}
 	}
 }
 

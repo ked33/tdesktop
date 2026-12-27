@@ -427,11 +427,13 @@ void Provider::setSearchQuery(QString query) {
 }
 
 void Provider::jumpToMessage(
-		MsgId messageId,
+		UniversalMsgId universalId,
 		Fn<void(FullMsgId)> callback) {
 	_viewerLifetime.destroy();
 
-	const auto peer = _controller->session().data().peer(_peer->id);
+	const auto fullId = computeFullId(universalId);
+	const auto messageId = fullId.msg;
+	const auto peer = _controller->session().data().peer(fullId.peer);
 	const auto key = SharedMediaLoadableKey(Storage::SharedMediaKey(
 		peer->id,
 		_topicRootId,
@@ -452,8 +454,7 @@ void Provider::jumpToMessage(
 	}
 
 	const auto finish = [=] {
-		const auto fullId = FullMsgId(_peer->id, messageId);
-		_universalAroundId = GetUniversalId(fullId);
+		_universalAroundId = universalId;
 		if (callback) {
 			callback(fullId);
 		}
@@ -726,17 +727,56 @@ int64 Provider::scrollTopStatePosition(not_null<HistoryItem*> item) {
 HistoryItem *Provider::scrollTopStateItem(ListScrollTopState state) {
 	if (state.item && _slice.indexOf(state.item->fullId())) {
 		return state.item;
-	} else if (const auto id = _slice.nearest(state.position)) {
-		if (const auto item = _controller->session().data().message(*id)) {
+	}
+	const auto id = sliceKey(state.position).universalId;
+	if (const auto nearest = _slice.nearest(id)) {
+		if (const auto item = _controller->session().data().message(*nearest)) {
 			return item;
 		}
 	}
 	return state.item;
 }
 
+bool Provider::remembersPosition() const {
+	return IsSquareCell(_type);
+}
+
+Storage::SharedMediaKey Provider::positionKey() const {
+	return { _peer->id, _topicRootId, _monoforumPeerId, _type, MsgId() };
+}
+
+void Provider::rememberPosition(ListScrollTopState state) {
+	if (!remembersPosition() || !_slice.size()) {
+		return;
+	}
+	_peer->session().storage().setSharedMediaPosition(positionKey(), {
+		.item = state.item ? state.item->fullId() : FullMsgId(),
+		.shift = state.shift,
+		.limit = _idsLimit,
+	});
+}
+
+bool Provider::restorePosition(
+		Fn<void(ListScrollTopState)> restoreScrollState) {
+	const auto saved = _peer->session().storage().sharedMediaPosition(
+		positionKey());
+	if (!saved.item || !isPossiblyMyPeerId(saved.item.peer)) {
+		return false;
+	}
+	_idsLimit = saved.limit;
+	_universalAroundId = GetUniversalId(saved.item);
+	restoreScrollState({
+		.position = _universalAroundId.bare,
+		.shift = saved.shift,
+	});
+	refreshViewer();
+	return true;
+}
+
 void Provider::saveState(
 		not_null<Memento*> memento,
 		ListScrollTopState scrollState) {
+	rememberPosition(scrollState);
 	if (_universalAroundId != kDefaultAroundId && scrollState.item) {
 		memento->setAroundId(computeFullId(_universalAroundId));
 		memento->setIdsLimit(_idsLimit);
@@ -760,7 +800,11 @@ void Provider::restoreState(
 				.shift = memento->scrollTopShift(),
 			});
 			refreshViewer();
+			return;
 		}
+	}
+	if (remembersPosition() && !restorePosition(std::move(restoreScrollState))) {
+		refreshViewer();
 	}
 }
 

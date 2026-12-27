@@ -22,6 +22,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "dialogs/dialogs_key.h"
 #include "history/view/history_view_chat_section.h"
 #include "history/history.h"
+#include "info/media/info_media_common.h"
 #include "info/peer_gifts/info_peer_gifts_widget.h"
 #include "info/profile/info_profile_values.h"
 #include "info/saved/info_saved_music_widget.h"
@@ -116,6 +117,9 @@ Fn<void()> CalendarCallback(
 		return nullptr;
 	}
 	const auto window = controller->parentController();
+	const auto migrated = controller->topic()
+		? PeerId()
+		: controller->migratedPeerId();
 	return crl::guard(context, [=] {
 		window->showCalendar({
 			.chat = Dialogs::Key(peer->owner().history(peer)),
@@ -125,9 +129,10 @@ Fn<void()> CalendarCallback(
 			.customJump = crl::guard(context, [=](
 					FullMsgId id,
 					Fn<void()> close) {
-				jump(id.msg);
+				jump(GetUniversalId(id));
 				close();
 			}),
+			.migratedPeerId = migrated,
 		});
 	});
 }

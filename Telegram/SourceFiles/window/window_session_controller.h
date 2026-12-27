@@ -604,6 +604,7 @@ public:
 		bool mediaPhoto = false;
 		bool mediaVideo = false;
 		Fn<void(FullMsgId, Fn<void()>)> customJump;
+		PeerId migratedPeerId;
 	};
 	void showCalendar(ShowCalendarDescriptor &&descriptor);
 
