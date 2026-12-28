@@ -503,10 +503,10 @@ historyAdminLogWhatIsThis: IconButton(historyAttach) {
 
 historyFastShareSize: topPeersSelectorUserpicSize;
 historyFastShareLeft: 13px;
-historyMessageFoldButtonSize: 24px;
-historyMessageFoldInlineButtonSize: 14px;
+historyMessageFoldButtonMargin: 3px;
 historyMessageFoldButtonSkip: 6px;
-historyMessageFoldChevronSize: 5px;
+historyMessageFoldButtonPadding: 5px;
+historyMessageFoldChevronStroke: 2px;
 historyMessageMenuVerticalSkip: 9px;
 historyFastShareBottom: 5px;
 historyFastCloseSize: 30px;

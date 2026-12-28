@@ -608,12 +608,25 @@ struct Message::Folding {
 	bool expanded = false;
 	QString label;
 	ClickHandlerPtr link;
-	mutable QRect button;
 };
 
 namespace {
 
-constexpr auto kFoldChevronExtentRatio = 0.32;
+[[nodiscard]] int FoldHeaderHeight() {
+	return st::msgNameFont->height
+		+ st::msgPadding.top()
+		+ st::msgPadding.bottom();
+}
+
+[[nodiscard]] int FoldButtonSize() {
+	return FoldHeaderHeight() - 2 * st::historyMessageFoldButtonMargin;
+}
+
+[[nodiscard]] int FoldSideSkip(std::optional<QSize> action) {
+	return st::historyMessageFoldButtonSkip + (action
+		? st::historyFastShareLeft + action->width()
+		: st::reactionCornerCenter.x() + st::reactionCornerSize.width() / 2);
+}
 
 void PaintFoldChevron(
 		QPainter &p,
@@ -621,16 +634,16 @@ void PaintFoldChevron(
 		int direction,
 		const QColor &color) {
 	const auto center = button.center();
-	const auto extent = std::min(
-		float64(st::historyMessageFoldChevronSize),
-		float64(button.width()) * kFoldChevronExtentRatio);
-	const auto rise = extent / 2.;
+	const auto stroke = st::historyMessageFoldChevronStroke;
+	const auto extent = (button.width() - stroke) / 2.
+		- st::historyMessageFoldButtonPadding;
+	const auto rise = direction * extent / 2.;
 	auto path = QPainterPath();
-	path.moveTo(center.x() - extent, center.y() - direction * rise);
-	path.lineTo(center.x(), center.y() + direction * rise);
-	path.lineTo(center.x() + extent, center.y() - direction * rise);
+	path.moveTo(center.x() - extent, center.y() - rise);
+	path.lineTo(center.x(), center.y() + rise);
+	path.lineTo(center.x() + extent, center.y() - rise);
 	auto pen = QPen(color);
-	pen.setWidthF(st::lineWidth);
+	pen.setWidthF(stroke);
 	pen.setCapStyle(Qt::RoundCap);
 	pen.setJoinStyle(Qt::RoundJoin);
 	p.setPen(pen);
@@ -759,113 +772,55 @@ void Message::resetMessageFolding() {
 	}
 }
 
-bool Message::foldingHeaderToggle() const {
-	return _folding && displayFromName();
-}
-
-bool Message::foldingButtonOutside() const {
-	return _folding && !displayFromName();
-}
-
-bool Message::foldingButtonVisible() const {
-	return foldingButtonOutside() || (_folding && isMessageFolded());
-}
-
-int Message::foldingButtonSize() const {
-	return foldingHeaderToggle()
-		? std::min(
-			st::historyMessageFoldInlineButtonSize,
-			st::msgNameFont->height)
-		: st::historyMessageFoldButtonSize;
+int Message::foldingHeaderSkip() const {
+	return _folding
+		? (FoldButtonSize() + st::historyMessageFoldButtonMargin
+			+ st::historyMessageFoldButtonSkip - st::msgPadding.right())
+		: 0;
 }
 
 int Message::foldingLayoutSkip(int rightMargin) const {
-	if (!foldingButtonOutside() || data()->isSponsored()) {
+	if (!_folding || displayFromName()) {
 		return 0;
 	}
-	const auto effectiveMargin = data()->isSponsored()
-		? st::msgMargin.left()
-		: rightMargin;
-	return st::historyMessageFoldButtonSize
-		+ st::historyMessageFoldButtonSkip
-		+ std::max(
-			0,
-			st::historyFastShareLeft
-				+ st::historyFastShareSize
-				- effectiveMargin);
+	const auto action = rightActionSize();
+	const auto photo = (hasFromPhoto() && !action) ? st::msgPhotoSkip : 0;
+	const auto required = photo + FoldSideSkip(action)
+		+ FoldButtonSize() + st::historyMessageFoldButtonMargin;
+	return std::max(0, required - rightMargin);
 }
 
 int Message::foldedOuterHeight() const {
-	return marginTop()
-		+ marginBottom()
-		+ st::msgPadding.top()
-		+ st::msgPadding.bottom()
-		+ st::msgNameFont->height;
+	return marginTop() + FoldHeaderHeight() + marginBottom();
 }
 
-QRect Message::foldingButtonGeometry(QRect geometry, QRect clip) const {
-	const auto size = foldingButtonSize();
-	if (size < 1 || geometry.width() < 1) {
+QRect Message::foldingButtonGeometry(QRect geometry) const {
+	const auto size = FoldButtonSize();
+	const auto margin = st::historyMessageFoldButtonMargin;
+	if (geometry.isEmpty()) {
 		return {};
 	}
-	if (foldingHeaderToggle()) {
-		const auto rowHeight = st::msgNameFont->height;
-		const auto rowTop = geometry.top() + st::msgPadding.top();
-		const auto top = rowTop + std::max((rowHeight - size) / 2, 0);
-		const auto left = geometry.left()
-			+ geometry.width()
-			- st::msgPadding.right()
-			- size;
-		return QRect(left, top, size, size);
-	}
-	if (data()->isSponsored()) {
-		const auto action = rightActionSize().value_or(QSize(
-			st::historyFastCloseSize,
-			st::historyFastCloseSize));
-		const auto placed = SponsoredRightActionRect(geometry, action);
-		return QRect(
-			placed.left() + (placed.width() - size) / 2,
-			placed.top() + placed.height(),
-			size,
-			size);
-	}
-	const auto visible = geometry.intersected(clip);
-	const auto centerY = visible.isEmpty()
-		? geometry.center().y()
-		: visible.center().y();
-	const auto minTop = geometry.top();
-	const auto maxTop = std::max(minTop, geometry.bottom() - size + 1);
-	const auto top = std::clamp(centerY - size / 2, minTop, maxTop);
-	const auto left = geometry.left()
-		+ geometry.width()
-		+ st::historyFastShareLeft
-		+ st::historyFastShareSize
-		+ st::historyMessageFoldButtonSkip;
-	return QRect(left, top, size, size);
+	const auto right = geometry.x() + geometry.width();
+	const auto left = (isMessageFolded() || displayFromName())
+		? (right - margin - size)
+		: (right + FoldSideSkip(rightActionSize()));
+	return style::rtlrect(left, geometry.y() + margin, size, size, width());
 }
 
-void Message::syncFoldingButton() const {
-	if (!_folding) {
-		return;
-	} else if (!foldingButtonVisible()) {
-		_folding->button = QRect();
-	} else if (foldingHeaderToggle() || _folding->button.isEmpty()) {
-		const auto geometry = countGeometry();
-		_folding->button = foldingButtonGeometry(geometry, geometry);
-	}
+int Message::fromNameHeight() const {
+	return _folding
+		? (FoldHeaderHeight() - st::msgPadding.top())
+		: st::msgNameFont->height;
 }
 
-QRect Message::foldedTextRect(QRect geometry) const {
-	auto textRect = geometry.marginsRemoved(st::msgPadding);
-	if (!foldingHeaderToggle()) {
-		return textRect;
-	}
-	textRect.setWidth(std::max(
-		0,
-		textRect.width()
-			- foldingButtonSize()
-			- st::historyMessageFoldButtonSkip));
-	return textRect;
+QRect Message::takeFromNameRect(QRect &content) const {
+	const auto result = QRect(
+		content.x(),
+		content.y(),
+		std::max(0, content.width() - foldingHeaderSkip()),
+		st::msgNameFont->height);
+	content.setTop(content.top() + fromNameHeight());
+	return result;
 }
 
 void Message::paintFolded(
@@ -882,20 +837,22 @@ void Message::paintFolded(
 		.outbg = context.outbg,
 		.rounding = countMessageRounding(),
 	});
-	auto textRect = foldedTextRect(g);
+	auto textRect = g.marginsRemoved(st::msgPadding);
 	if (displayFromName()) {
-		fromNameUpdated(textRect.width()
-			+ st::msgPadding.left() + st::msgPadding.right());
+		fromNameUpdated(g.width());
 		paintFromName(p, textRect, context);
 	} else {
+		const auto available = std::max(
+			0,
+			textRect.width() - foldingHeaderSkip());
 		p.setFont(st::msgNameFont);
 		p.setPen(context.messageStyle()->msgServiceFg);
 		Ui::DrawTextLeft(
 			p,
 			textRect.x(),
-			textRect.y() + (textRect.height() - st::msgNameFont->height) / 2,
+			textRect.y(),
 			width(),
-			st::msgNameFont->elided(_folding->label, textRect.width()));
+			st::msgNameFont->elided(_folding->label, available));
 	}
 }
 
@@ -903,18 +860,12 @@ void Message::paintFoldingButton(
 		QPainter &p,
 		const PaintContext &context,
 		QRect g) const {
-	if (!_folding || isHidden() || !foldingButtonVisible()) {
-		if (_folding) {
-			_folding->button = QRect();
-		}
+	const auto button = QRectF(foldingButtonGeometry(g));
+	if (button.isEmpty()) {
 		return;
 	}
-	_folding->button = foldingButtonGeometry(g, context.area);
-	if (_folding->button.isEmpty()) {
-		return;
-	}
-	const auto button = QRectF(style::rtlrect(_folding->button, width()));
 	const auto hq = PainterHighQualityEnabler(p);
+	p.save();
 	p.setPen(Qt::NoPen);
 	p.setBrush(context.st->msgServiceBg());
 	p.drawEllipse(button);
@@ -923,18 +874,16 @@ void Message::paintFoldingButton(
 		button,
 		isMessageFolded() ? 1 : -1,
 		context.st->msgServiceFg()->c);
+	p.restore();
 }
 
-TextState Message::foldedTextState(QPoint point) const {
+TextState Message::foldedTextState(QPoint point, QRect g) const {
 	auto result = TextState(data());
-	const auto g = countGeometry();
 	if (!g.contains(point)) {
 		return result;
 	}
-	auto textRect = foldedTextRect(g);
-	if (!_folding->button.contains(point)) {
-		getStateFromName(point, textRect, &result);
-	}
+	auto textRect = g.marginsRemoved(st::msgPadding);
+	getStateFromName(point, textRect, &result);
 	if (!result.link) {
 		result.link = _folding->link;
 	}
@@ -1291,7 +1240,7 @@ bool Message::prepareRichPageTextRect(QRect &trect) const {
 		trect.setY(trect.y() - st::msgPadding.top());
 	} else {
 		if (displayFromName()) {
-			trect.setTop(trect.top() + st::msgNameFont->height);
+			trect.setTop(trect.top() + fromNameHeight());
 		}
 		if (const auto badge = Get<EphemeralBadge>()) {
 			trect.setTop(trect.top() + badge->height);
@@ -1649,7 +1598,7 @@ int Message::fromNameMaxWidth() const {
 	if (Has<RightBadge>()) {
 		namew += st::msgPadding.right() + rightBadgeWidth();
 	}
-	return namew;
+	return namew + foldingHeaderSkip();
 }
 
 int Message::rightBadgeWidth() const {
@@ -2209,7 +2158,8 @@ int Message::marginBottom() const {
 }
 
 void Message::draw(QPainter &p, PaintContext context) const {
-	auto g = countGeometry();
+	const auto geometry = countGeometry();
+	auto g = geometry;
 	if (g.width() < 1) {
 		return;
 	}
@@ -2754,17 +2704,18 @@ void Message::draw(QPainter &p, PaintContext context) const {
 		if (GetEnhancedBool("screenshot_mode") != _previousMode) {
 			_previousMode = GetEnhancedBool("screenshot_mode"); // Update the previous mode
 		}
-
-		if (gestureShift) {
-			p.translate(-gestureShift, 0);
-			if (context.reactionInfo && context.reactionInfo->effectPaint) {
-				context.reactionInfo->effectOffset += QPoint(gestureShift, 0);
-			}
-
-			paintSwipeReplyIcon(p, context, g);
-		}
 	}
-	paintFoldingButton(p, context, countGeometry());
+	if (_folding) {
+		paintFoldingButton(p, context, geometry);
+	}
+	if (gestureShift) {
+		p.translate(-gestureShift, 0);
+		if (context.reactionInfo && context.reactionInfo->effectPaint) {
+			context.reactionInfo->effectOffset += QPoint(gestureShift, 0);
+		}
+
+		paintSwipeReplyIcon(p, context, g);
+	}
 	if (selectionTranslation) {
 		p.translate(-selectionTranslation, 0);
 	}
@@ -2987,12 +2938,13 @@ void Message::paintFromNameVerification(
 
 void Message::paintFromName(
 		QPainter &p,
-		QRect &trect,
+		QRect &content,
 		const PaintContext &context) const {
 	const auto item = data();
 	if (!displayFromName()) {
 		return;
 	}
+	const auto trect = takeFromNameRect(content);
 	const auto badgeWidth = rightBadgeWidth();
 	auto availableLeft = trect.left();
 	auto availableWidth = trect.width();
@@ -3241,7 +3193,6 @@ void Message::paintFromName(
 			}
 		}
 	}
-	trect.setY(trect.y() + st::msgNameFont->height);
 }
 
 void Message::paintEphemeralBadge(
@@ -3780,29 +3731,24 @@ void Message::paintRichText(
 }
 
 PointState Message::pointState(QPoint point) const {
-	if (_folding && !isHidden()) {
-		syncFoldingButton();
-		if (_folding->button.contains(point)) {
-			return PointState::Inside;
-		}
+	auto g = countGeometry();
+	if (g.width() < 1 || isHidden()) {
+		return PointState::Outside;
+	}
+	if (_folding && foldingButtonGeometry(g).contains(point)) {
+		return PointState::Inside;
 	}
 	if (isMessageFolded()) {
-		if (!isHidden() && countGeometry().contains(point)) {
+		if (g.contains(point)) {
 			return PointState::Inside;
 		}
 		if (data()->isSponsored()) {
 			if (const auto size = rightActionSize()) {
-				if (SponsoredRightActionRect(
-						countGeometry(),
-						*size).contains(point)) {
+				if (SponsoredRightActionRect(g, *size).contains(point)) {
 					return PointState::Inside;
 				}
 			}
 		}
-		return PointState::Outside;
-	}
-	auto g = countGeometry();
-	if (g.width() < 1 || isHidden()) {
 		return PointState::Outside;
 	}
 
@@ -4466,17 +4412,15 @@ TextState Message::textState(
 		QPoint point,
 		StateRequest request) const {
 	_fromLinkRipplePointSet = 0;
+	auto g = countGeometry();
 	if (_folding && !isHidden()) {
-		syncFoldingButton();
-		if (_folding->button.contains(point)) {
+		if (foldingButtonGeometry(g).contains(point)) {
 			return TextState(data(), _folding->link);
 		}
 		if (isMessageFolded()) {
 			if (data()->isSponsored()) {
 				if (const auto size = rightActionSize()) {
-					const auto placed = SponsoredRightActionRect(
-						countGeometry(),
-						*size);
+					const auto placed = SponsoredRightActionRect(g, *size);
 					if (placed.contains(point)) {
 						auto result = TextState(data());
 						result.link = rightActionLink(
@@ -4485,7 +4429,7 @@ TextState Message::textState(
 					}
 				}
 			}
-			return foldedTextState(point);
+			return foldedTextState(point, g);
 		}
 	}
 
@@ -4500,7 +4444,6 @@ TextState Message::textState(
 		: 0;
 	SetTextStatePosition(&result, minSymbol, false);
 
-	auto g = countGeometry();
 	if (g.width() < 1 || isHidden()) {
 		return result;
 	}
@@ -4808,11 +4751,12 @@ ClickHandlerPtr Message::createGoToCommentsLink() const {
 
 bool Message::getStateFromName(
 		QPoint point,
-		QRect &trect,
+		QRect &content,
 		not_null<TextState*> outResult) const {
 	if (!displayFromName()) {
 		return false;
 	}
+	const auto trect = takeFromNameRect(content);
 	const auto nameTop = trect.top();
 	if (_folding
 		&& point.y() >= nameTop - st::msgPadding.top()
@@ -5007,7 +4951,6 @@ bool Message::getStateFromName(
 			return true;
 		}
 	}
-	trect.setTop(trect.top() + st::msgNameFont->height);
 	return false;
 }
 
@@ -6046,9 +5989,11 @@ ReplyButton::ButtonParameters Message::replyButtonParameters(
 	const auto reactionInnerRight = st::reactionCornerCenter.x()
 		+ st::reactionCornerSize.width() / 2;
 	const auto replyInnerWidth = ReplyButton::ComputeInnerWidth();
-	const auto relativeCenter = QPoint(
-		geometry.width() + reactionInnerRight - replyInnerWidth,
-		st::replyCornerCenter.y());
+	const auto centerX = (_folding && displayFromName())
+		? (geometry.width() - st::msgPadding.right()
+			- foldingHeaderSkip() - replyInnerWidth / 2)
+		: (geometry.width() + reactionInnerRight - replyInnerWidth);
+	const auto relativeCenter = QPoint(centerX, st::replyCornerCenter.y());
 	result.center = geometry.topLeft() + relativeCenter;
 	if (replyState.itemId != result.context
 		&& !geometry.contains(position)) {
@@ -6620,7 +6565,8 @@ int Message::minWidthForMedia() const {
 			+ st::minPhotoSize
 			+ st::msgPadding.right()
 			+ badge
-			+ st::msgPadding.right();
+			+ st::msgPadding.right()
+			+ foldingHeaderSkip();
 		accumulate_max(result, std::min(fromNameMaxWidth(), limit));
 	}
 	const auto views = data()->Get<HistoryMessageViews>();
@@ -7138,7 +7084,8 @@ void Message::fromNameUpdated(int width) const {
 	}
 	const auto nameLineWidth = width
 		- st::msgPadding.left()
-		- st::msgPadding.right();
+		- st::msgPadding.right()
+		- foldingHeaderSkip();
 	const auto available = nameLineWidth
 		- FromNameVerificationSkip(FromNameVerificationId(from), nameLineWidth)
 		- (_fromNameStatus
@@ -7206,7 +7153,7 @@ QRect Message::innerGeometry() const {
 
 		if (displayFromName()) {
 			// See paintFromName().
-			cut(st::msgNameFont->height);
+			cut(fromNameHeight());
 		}
 		if (displayedTopicButton()) {
 			cut(st::topicButtonSkip
@@ -7244,20 +7191,20 @@ QRect Message::countGeometry() const {
 	if (isMessageFolded()) {
 		const auto useMoreSpace = (delegate()->elementChatMode()
 			== ElementChatMode::Narrow);
-		const auto marginRight = useMoreSpace
+		const auto marginRight = data()->isSponsored()
+			? (st::historyFastShareLeft + st::historyFastCloseSize
+				+ st::historyMessageFoldButtonMargin)
+			: useMoreSpace
 			? st::msgMargin.left()
 			: st::msgMargin.right();
-		const auto outside = foldingButtonOutside()
-			? foldingLayoutSkip(marginRight)
-			: 0;
 		const auto left = st::msgMargin.left()
 			+ (hasFromPhoto() ? st::msgPhotoSkip : 0);
 		const auto available = std::max(
 			0,
-			width() - left - marginRight - outside);
+			width() - left - marginRight);
 		const auto contentWidth = std::min(available, st::msgMaxWidth);
 		const auto contentLeft = data()->isSponsored()
-			? (width() - st::msgMargin.left() - outside - contentWidth)
+			? (width() - marginRight - contentWidth)
 			: left;
 		return QRect(
 			contentLeft,
@@ -7277,10 +7224,11 @@ QRect Message::countGeometry() const {
 	const auto wideSkip = useMoreSpace
 		? st::msgMargin.left()
 		: st::msgMargin.right();
+	const auto rightMargin = centeredView ? st::msgMargin.left() : wideSkip;
 	const auto availableWidth = width()
 		- st::msgMargin.left()
-		- (centeredView ? st::msgMargin.left() : wideSkip)
-		- foldingLayoutSkip(wideSkip);
+		- rightMargin
+		- foldingLayoutSkip(rightMargin);
 	auto contentLeft = hasRightLayout() ? wideSkip : st::msgMargin.left();
 	auto contentWidth = availableWidth;
 	if (hasFromPhoto()) {
@@ -7328,7 +7276,10 @@ QRect Message::countGeometry() const {
 
 	// sponsored move to right
 	if (data()->isSponsored()) {
-		contentLeft = st::msgMargin.right() + availableWidth - contentWidth;
+		const auto left = _folding
+			? st::msgMargin.left()
+			: st::msgMargin.right();
+		contentLeft = left + availableWidth - contentWidth;
 	}
 
 	const auto contentTop = marginTop();
@@ -7427,13 +7378,13 @@ int Message::resizeContentGetHeight(int newWidth) {
 		|| isCommentsRootView();
 	const auto useMoreSpace = (delegate()->elementChatMode()
 		== ElementChatMode::Narrow);
-	const auto wideSkip = useMoreSpace
+	const auto rightMargin = (centeredView || useMoreSpace)
 		? st::msgMargin.left()
 		: st::msgMargin.right();
 	auto contentWidth = newWidth
 		- st::msgMargin.left()
-		- (centeredView ? st::msgMargin.left() : wideSkip)
-		- foldingLayoutSkip(wideSkip);
+		- rightMargin
+		- foldingLayoutSkip(rightMargin);
 	if (hasFromPhoto()) {
 		if (const auto size = rightActionSize()) {
 			contentWidth -= size->width() + (st::msgPhotoSkip - st::historyFastShareSize);
@@ -7596,7 +7547,7 @@ int Message::resizeContentGetHeight(int newWidth) {
 
 		if (displayFromName()) {
 			fromNameUpdated(contentWidth);
-			newHeight += st::msgNameFont->height;
+			newHeight += fromNameHeight();
 		} else if (via && !displayForwardedFrom()) {
 			via->resize(contentWidth - st::msgPadding.left() - st::msgPadding.right());
 			newHeight += st::msgNameFont->height;

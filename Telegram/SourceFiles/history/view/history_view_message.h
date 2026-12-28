@@ -333,23 +333,18 @@ private:
 
 	void refreshFolding();
 	void toggleFolding();
-	[[nodiscard]] bool foldingHeaderToggle() const;
-	[[nodiscard]] bool foldingButtonOutside() const;
-	[[nodiscard]] bool foldingButtonVisible() const;
-	[[nodiscard]] int foldingButtonSize() const;
+	[[nodiscard]] int foldingHeaderSkip() const;
 	[[nodiscard]] int foldingLayoutSkip(int rightMargin) const;
 	[[nodiscard]] int foldedOuterHeight() const;
-	[[nodiscard]] QRect foldingButtonGeometry(
-		QRect geometry,
-		QRect clip) const;
-	void syncFoldingButton() const;
-	[[nodiscard]] QRect foldedTextRect(QRect geometry) const;
+	[[nodiscard]] QRect foldingButtonGeometry(QRect geometry) const;
+	[[nodiscard]] int fromNameHeight() const;
+	[[nodiscard]] QRect takeFromNameRect(QRect &content) const;
 	void paintFolded(QPainter &p, const PaintContext &context, QRect g) const;
 	void paintFoldingButton(
 		QPainter &p,
 		const PaintContext &context,
 		QRect g) const;
-	[[nodiscard]] TextState foldedTextState(QPoint point) const;
+	[[nodiscard]] TextState foldedTextState(QPoint point, QRect g) const;
 
 	void refreshDataIdHook() override;
 	bool hasHeavyPart() const override;
@@ -409,7 +404,7 @@ private:
 		const PaintContext &context) const;
 	void paintFromName(
 		QPainter &p,
-		QRect &trect,
+		QRect &content,
 		const PaintContext &context) const;
 	void paintFromNameVerification(
 		QPainter &p,
@@ -459,7 +454,7 @@ private:
 		not_null<TextState*> outResult) const;
 	bool getStateFromName(
 		QPoint point,
-		QRect &trect,
+		QRect &content,
 		not_null<TextState*> outResult) const;
 	bool getStateTopicButton(
 		QPoint point,
