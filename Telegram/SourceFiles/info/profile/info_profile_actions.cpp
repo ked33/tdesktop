@@ -1883,10 +1883,9 @@ BlockPart DetailsFiller::makeInfo() {
 			phoneLabel->setContextMenuHook(hook);
 		}
 		if (GetEnhancedBool("estimate_registration_date") && !user->isBot()) {
-			auto registration = rpl::single(rpl::empty) | rpl::then(
-				user->session().changes().peerFlagsValue(
-					user,
-					Data::PeerUpdate::Flag::FullInfo)
+			auto registration = user->session().changes().peerFlagsValue(
+				user,
+				Data::PeerUpdate::Flag::FullInfo
 			) | rpl::map([=] {
 				return RegistrationDateValue(user);
 			});
