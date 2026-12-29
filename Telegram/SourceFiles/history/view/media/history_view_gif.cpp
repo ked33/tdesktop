@@ -41,7 +41,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/audio/media_audio.h"
 #include "media/clip/media_clip_reader.h"
 #include "media/player/media_player_instance.h"
-#include "media/streaming/media_streaming_boost.h"
 #include "media/streaming/media_streaming_debug.h"
 #include "media/streaming/media_streaming_instance.h"
 #include "media/streaming/media_streaming_player.h"
@@ -76,25 +75,6 @@ constexpr auto kMaxGifForwardedBarLines = 4;
 constexpr auto kUseNonBlurredThreshold = 240;
 constexpr auto kMaxInlineArea = 1920 * 1920;
 constexpr auto kSeekPreviewInterval = crl::time(100);
-constexpr auto kHighBitrateMarkMbps = 8.;
-
-[[nodiscard]] QString CornerDownloadSizeText(not_null<DocumentData*> data) {
-	auto result = Ui::FormatSizeText(data->size);
-	if (!data->isVideoFile() && !data->isVideoMessage()) {
-		return result;
-	}
-	const auto bytesPerSecond = ::Media::Streaming::AveragePlaybackBytesPerSecond(
-		data->size,
-		data->duration());
-	if (!bytesPerSecond) {
-		return result;
-	}
-	const auto megabitsPerSecond = double(bytesPerSecond) * 8. / 1000000.;
-	if (megabitsPerSecond >= kHighBitrateMarkMbps) {
-		result += u"*"_q;
-	}
-	return result;
-}
 
 using ::Media::ValidFrameSize;
 

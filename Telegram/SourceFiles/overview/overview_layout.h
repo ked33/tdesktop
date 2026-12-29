@@ -209,6 +209,7 @@ struct Info : RuntimeComponent<Info, AbstractLayoutItem> {
 
 struct MediaOptions {
 	bool spoiler = false;
+	bool showVideoSize = false;
 	bool story = false;
 	bool storyPinned = false;
 	bool storyShowPinned = false;
@@ -373,8 +374,17 @@ protected:
 	bool iconAnimated() const override;
 
 private:
+	struct CornerLabel {
+		void setText(QString value, int limit, bool elide);
+
+		QString text;
+		int width = 0;
+		int available = 0;
+
+	};
+
 	void ensureDataMediaCreated() const;
-	void updateStatusText();
+	void paintStatus(QPainter &p, const QRect &clip, bool download);
 	void requestGoodPix(not_null<Image*> image);
 	void goodPixReady(QImage image, uint32 id);
 
@@ -384,10 +394,9 @@ private:
 	const std::shared_ptr<const Data::FileOrigin> _origin;
 	mutable std::shared_ptr<Data::DocumentMedia> _dataMedia;
 	mutable std::shared_ptr<Data::PhotoMedia> _videoCoverMedia;
-	StatusText _status;
-
-	QString _duration;
-	int _durationw = 0;
+	CornerLabel _duration;
+	CornerLabel _size;
+	int64 _statusSize = -1;
 	std::unique_ptr<Ui::SpoilerAnimation> _spoiler;
 
 	uint32 _goodRequestId = 0;
@@ -396,6 +405,7 @@ private:
 	bool _pixBlurred : 1 = true;
 	bool _goodRequested : 1 = false;
 	bool _sensitiveSpoiler : 1 = false;
+	bool _showVideoSize : 1 = false;
 	bool _story : 1 = false;
 	bool _storyPinned : 1 = false;
 	bool _storyShowPinned : 1 = false;

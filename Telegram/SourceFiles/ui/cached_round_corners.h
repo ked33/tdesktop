@@ -22,7 +22,6 @@ enum CachedRoundCorners : int {
 	MenuCorners,
 	DateCorners,
 	OverviewVideoCorners,
-	OverviewVideoSelectedCorners,
 	ForwardCorners,
 	MediaviewSaveCorners,
 	StickerHoverCorners,

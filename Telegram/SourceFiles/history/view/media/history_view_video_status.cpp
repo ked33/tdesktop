@@ -7,8 +7,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/media/history_view_video_status.h"
 
+#include "data/data_document.h"
+#include "media/streaming/media_streaming_boost.h"
 #include "ui/chat/chat_style.h"
 #include "ui/effects/radial_animation.h"
+#include "ui/text/format_values.h"
 #include "ui/cached_round_corners.h"
 #include "ui/painter.h"
 #include "ui/rect.h"
@@ -16,6 +19,24 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_chat.h"
 
 namespace HistoryView {
+namespace {
+
+constexpr auto kHighBitrateMarkMbps = 8;
+
+} // namespace
+
+QString CornerDownloadSizeText(not_null<const DocumentData*> data) {
+	auto result = Ui::FormatSizeText(data->size);
+	if (data->isVideoFile() || data->isVideoMessage()) {
+		const auto rate = ::Media::Streaming::AveragePlaybackBytesPerSecond(
+			data->size,
+			data->duration());
+		if (rate >= kHighBitrateMarkMbps * 1'000'000 / 8) {
+			result += u"*"_q;
+		}
+	}
+	return result;
+}
 
 QRect VideoCornerDownloadRect(QPoint position) {
 	const auto padding = st::msgDateImgPadding;

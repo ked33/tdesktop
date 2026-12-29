@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "ui/chat/message_bubble.h"
 
+class DocumentData;
 class QPainter;
 
 namespace Ui {
@@ -30,6 +31,8 @@ struct VideoCornerStatus {
 	bool mute = false;
 	bool showSecondLine = false;
 };
+
+[[nodiscard]] QString CornerDownloadSizeText(not_null<const DocumentData*> data);
 
 void PaintVideoCornerStatus(
 	QPainter &p,

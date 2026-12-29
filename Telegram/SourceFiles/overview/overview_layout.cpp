@@ -24,6 +24,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 // DrawThumbnailAsSongCover
 #include "history/view/media/history_view_document.h"
 #include "history/view/media/history_view_media_common.h"
+#include "history/view/media/history_view_video_status.h"
 #include "history/view/history_view_cursor_state.h"
 #include "history/history.h"
 #include "history/history_item.h"
@@ -43,6 +44,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/round_checkbox.h"
 #include "ui/effects/spoiler_mess.h"
 #include "ui/image/image.h"
+#include "ui/style/style_core_direction.h"
 #include "ui/text/format_song_document_name.h"
 #include "ui/text/format_values.h"
 #include "ui/text/text_options.h"
@@ -53,6 +55,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/ui_utility.h"
 #include "window/window_session_controller.h"
 
+#include "styles/style_basic.h"
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
 #include "styles/style_chat_style.h"
@@ -685,14 +688,13 @@ Video::Video(
 , _videoCover(LookupVideoCover(video, parent))
 , _aspectRatio(options.aspectRatio)
 , _origin(std::move(options.origin))
-, _duration(Ui::FormatDurationText(_data->duration() / 1000))
-, _durationw(st::normalFont->width(_duration))
 , _spoiler((options.spoiler || parent->isMediaSensitive())
 	? std::make_unique<Ui::SpoilerAnimation>([=] {
 		delegate->repaintItem(this);
 	})
 	: nullptr)
 , _sensitiveSpoiler(parent->isMediaSensitive() ? 1 : 0)
+, _showVideoSize(options.showVideoSize)
 , _story(options.story)
 , _storyPinned(options.storyPinned)
 , _storyShowPinned(options.storyShowPinned)
@@ -744,6 +746,100 @@ int32 Video::resizeGetHeight(int32 width) {
 	return _height;
 }
 
+void Video::CornerLabel::setText(QString value, int limit, bool elide) {
+	available = limit;
+	text = std::move(value);
+	width = st::normalFont->width(text);
+	if (width > limit) {
+		text = elide
+			? st::normalFont->elided(text, limit, Qt::ElideMiddle)
+			: QString();
+		width = st::normalFont->width(text);
+	}
+}
+
+void Video::paintStatus(QPainter &p, const QRect &clip, bool download) {
+	const auto margin = st::overviewVideoStatusMargin;
+	const auto padding = _showVideoSize
+		? st::overviewVideoLabelPadding
+		: st::overviewVideoStatusPadding;
+	const auto height = st::normalFont->height + 2 * padding.y();
+	const auto available = _width - 2 * (margin + padding.x());
+	const auto bottom = _height - margin - height;
+	const auto paint = [&](
+			int top,
+			const CornerLabel &label,
+			const style::icon *icon) {
+		if (!icon && label.text.isEmpty()) {
+			return;
+		}
+		const auto skip = icon
+			? icon->width() + (label.text.isEmpty() ? 0 : padding.x())
+			: 0;
+		const auto width = 2 * padding.x() + skip + label.width;
+		const auto rect = style::rtlrect(margin, top, width, height, _width);
+		if (!clip.intersects(rect)) {
+			return;
+		}
+		Ui::FillRoundRect(p, rect, st::msgDateImgBg, Ui::OverviewVideoCorners);
+		const auto x = margin + padding.x();
+		if (icon) {
+			icon->paint(p, x, top + (height - icon->height()) / 2, _width);
+		}
+		if (!label.text.isEmpty()) {
+			Ui::DrawTextLeft(
+				p,
+				x + skip,
+				top + padding.y(),
+				_width,
+				label.text,
+				label.width);
+		}
+	};
+
+	p.setFont(st::normalFont);
+	p.setPen(st::msgDateImgFg);
+	if (_showVideoSize || download) {
+		const auto icon = !download
+			? nullptr
+			: (_showVideoSize && _data->loading())
+			? &st::historyVideoCancel
+			: &st::overviewVideoDownload;
+		const auto limit = available - (icon ? icon->width() + padding.x() : 0);
+		const auto failed = !_showVideoSize
+			&& (_data->status == FileDownloadFailed
+				|| _data->status == FileUploadFailed);
+		const auto size = failed
+			? int64(-1)
+			: (!_showVideoSize && _data->uploading())
+			? _data->uploadingData->offset
+			: _data->size;
+		if (_size.available != limit || _statusSize != size) {
+			_statusSize = size;
+			_size.setText(
+				_showVideoSize
+					? HistoryView::CornerDownloadSizeText(_data)
+					: failed
+					? tr::lng_attach_failed(tr::now)
+					: Ui::FormatSizeText(size),
+				limit,
+				_showVideoSize);
+		}
+		paint(_showVideoSize ? margin : bottom, _size, icon);
+	}
+	if (_showVideoSize || !download) {
+		const auto icon = _showVideoSize ? nullptr : &st::overviewVideoPlay;
+		const auto limit = available - (icon ? icon->width() + padding.x() : 0);
+		if (_duration.available != limit) {
+			_duration.setText(
+				Ui::FormatDurationText(_data->duration() / 1000),
+				limit,
+				_showVideoSize);
+		}
+		paint(bottom, _duration, icon);
+	}
+}
+
 void Video::paint(
 		QPainter &p,
 		const QRect &clip,
@@ -766,14 +862,12 @@ void Video::paint(
 		? _videoCoverMedia->image(Data::PhotoSize::Large)
 		: _dataMedia->goodThumbnail();
 
-	bool loaded = dataLoaded(), displayLoading = _data->displayLoading();
-	if (displayLoading) {
+	if (_data->displayLoading()) {
 		ensureRadial();
 		if (!_radial->animating()) {
 			_radial->start(dataProgress());
 		}
 	}
-	updateStatusText();
 	const auto radial = isRadialAnimation();
 	const auto radialOpacity = radial ? _radial->opacity() : 0.;
 
@@ -838,42 +932,14 @@ void Video::paint(
 		icon.paint(p, _width - icon.width(), 0, _width);
 	}
 
-	if (!selected && !context->selecting && radialOpacity < 1.) {
-		if (clip.intersects(QRect(0, _height - st::normalFont->height, _width, st::normalFont->height))) {
-			const auto download = !loaded && !_dataMedia->canBePlayed();
-			const auto &icon = download
-				? (selected ? st::overviewVideoDownloadSelected : st::overviewVideoDownload)
-				: (selected ? st::overviewVideoPlaySelected : st::overviewVideoPlay);
-			const auto text = download ? _status.text() : _duration;
-			const auto textw = download
-				? st::normalFont->width(text)
-				: _durationw;
-			const auto margin = st::overviewVideoStatusMargin;
-			const auto padding = st::overviewVideoStatusPadding;
-			const auto statusX = margin + padding.x(), statusY = _height - margin - padding.y() - st::normalFont->height;
-			const auto fullW = icon.width()
-				+ 3 * padding.x()
-				+ textw;
-			const auto showText = (fullW <= _width - 2 * margin);
-			const auto statusW = showText
-				? fullW
-				: (icon.width() + 2 * padding.x());
-			const auto statusH = st::normalFont->height + 2 * padding.y();
-			p.setOpacity(1. - radialOpacity);
-			Ui::FillRoundRect(p, statusX - padding.x(), statusY - padding.y(), statusW, statusH, selected ? st::msgDateImgBgSelected : st::msgDateImgBg, selected ? Ui::OverviewVideoSelectedCorners : Ui::OverviewVideoCorners);
-			p.setFont(st::normalFont);
-			p.setPen(st::msgDateImgFg);
-			icon.paint(p, statusX, statusY + (st::normalFont->height - icon.height()) / 2, _width);
-			if (showText) {
-				Ui::DrawTextLeft(
-					p,
-					statusX + icon.width() + padding.x(),
-					statusY,
-					_width,
-					text,
-					statusW - 2 * padding.x());
-			}
-		}
+	const auto showStatus = !selected
+		&& !context->selecting
+		&& (_showVideoSize || radialOpacity < 1.);
+	const auto playable = (showStatus || radial)
+		&& (_dataMedia->loaded() || _dataMedia->canBePlayed());
+	if (showStatus) {
+		p.setOpacity(_showVideoSize ? 1. : (1. - radialOpacity));
+		paintStatus(p, clip, !playable);
 	}
 
 	QRect inner((_width - st::overviewVideoRadialSize) / 2, (_height - st::overviewVideoRadialSize) / 2, st::overviewVideoRadialSize, st::overviewVideoRadialSize);
@@ -883,7 +949,10 @@ void Video::paint(
 		if (selected) {
 			p.setBrush(st::msgDateImgBgSelected);
 		} else {
-			auto over = ClickHandler::showAsActive((_data->loading() || _data->uploading()) ? _cancell : (loaded || _dataMedia->canBePlayed()) ? _openl : _savel);
+			const auto over = ClickHandler::showAsActive(
+				(_data->loading() || _data->uploading())
+				? _cancell
+				: playable ? _openl : _savel);
 			p.setBrush(anim::brush(st::msgDateImgBg, st::msgDateImgBgOver, _a_iconOver.value(over ? 1. : 0.)));
 		}
 
@@ -972,6 +1041,8 @@ void Video::maybeClearSensitiveSpoiler() {
 }
 
 void Video::itemDataChanged() {
+	_duration.available = 0;
+	_size.available = 0;
 	const auto pinned = _storyShowPinned && parent()->isPinned();
 	const auto hidden = _storyShowHidden && !parent()->storyInProfile();
 	if (_storyPinned != pinned || _storyHidden != hidden) {
@@ -1019,29 +1090,6 @@ TextState Video::getState(
 		return { parent(), link };
 	}
 	return {};
-}
-
-void Video::updateStatusText() {
-	auto statusSize = int64();
-	if (_data->status == FileDownloadFailed || _data->status == FileUploadFailed) {
-		statusSize = Ui::FileStatusSizeFailed;
-	} else if (_data->uploading()) {
-		statusSize = _data->uploadingData->offset;
-	} else if (dataLoaded()) {
-		statusSize = Ui::FileStatusSizeLoaded;
-	} else {
-		statusSize = Ui::FileStatusSizeReady;
-	}
-	if (statusSize != _status.size()) {
-		auto status = statusSize;
-		auto size = _data->size;
-		if (statusSize >= 0 && statusSize < 0xFF000000LL) {
-			size = status;
-			status = Ui::FileStatusSizeReady;
-		}
-		_status.update(status, size, -1, 0);
-		_status.setSize(statusSize);
-	}
 }
 
 Voice::Voice(

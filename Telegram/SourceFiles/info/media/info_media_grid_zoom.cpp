@@ -10,8 +10,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/application.h"
 #include "core/core_settings.h"
 #include "info/media/info_media_list_widget.h"
+#include "info/media/info_media_provider.h"
 #include "ui/ui_utility.h"
 
+#include "styles/style_basic.h"
 #include "styles/style_info.h"
 #include "styles/style_overview.h"
 
@@ -46,6 +48,14 @@ bool ListZoom::isZoomable() const {
 }
 
 int ListZoom::minVideoGridSize() const {
+	if (dynamic_cast<Provider*>(_list->_provider.get())) {
+		const auto margin = st::overviewVideoStatusMargin;
+		const auto padding = st::overviewVideoLabelPadding;
+		const auto height = st::normalFont->height + 2 * padding.y();
+		return std::max(
+			2 * (margin + padding.x()) + st::normalFont->width(u"00:00:00"_q),
+			2 * (margin + height) + st::overviewVideoRadialSize);
+	}
 	return 2 * st::overviewVideoStatusMargin
 		+ 3 * st::overviewVideoStatusPadding.x()
 		+ st::overviewVideoPlay.width()

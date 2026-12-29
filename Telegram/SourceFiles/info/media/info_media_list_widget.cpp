@@ -1771,13 +1771,23 @@ void ListWidget::showContextMenu(
 						(unpin ? &st::menuIconUnpin : &st::menuIconPin));
 				}
 			}
-			if (dynamic_cast<Provider*>(_provider.get())
-				&& dynamic_cast<Overview::Layout::Video*>(_overLayout)) {
-				HistoryView::AddVideoPlaybackActions(
-					_contextMenu.get(),
-					item,
-					document,
-					_controller->parentController());
+			if (dynamic_cast<Provider*>(_provider.get())) {
+				const auto video = dynamic_cast<Overview::Layout::Video*>(
+					_overLayout);
+				if (video || dynamic_cast<Overview::Layout::Photo*>(_overLayout)) {
+					HistoryView::AddMessageDetailsAction(
+						_contextMenu.get(),
+						item,
+						nullptr,
+						_controller->parentController());
+				}
+				if (video) {
+					HistoryView::AddVideoPlaybackActions(
+						_contextMenu.get(),
+						item,
+						document,
+						_controller->parentController());
+				}
 			}
 			HistoryView::AddPostLinkAction(
 				_contextMenu.get(),

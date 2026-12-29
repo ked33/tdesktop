@@ -599,7 +599,10 @@ std::unique_ptr<BaseLayout> CreateLayout(
 	using namespace Overview::Layout;
 	const auto options = [&] {
 		const auto media = item->media();
-		return MediaOptions{ .spoiler = media && media->hasSpoiler() };
+		return MediaOptions{
+			.spoiler = media && media->hasSpoiler(),
+			.showVideoSize = !globalSearch,
+		};
 	};
 	switch (type) {
 	case Type::Photo:
