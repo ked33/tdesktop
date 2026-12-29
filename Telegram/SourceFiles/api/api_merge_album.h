@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "api/api_common.h"
+#include "api/api_merge_album_helpers.h"
 #include "base/flat_map.h"
 #include "base/flat_set.h"
 #include "data/data_types.h"
@@ -24,17 +25,10 @@ namespace Api {
 
 inline constexpr auto kMergeAlbumToastDuration = crl::time(4000);
 
-enum class MergeAlbumKind : uchar {
-	Skip,
-	PhotoVideo,
-	Music,
-	File,
-};
-
-struct MergeAlbumGroup {
-	MergeAlbumKind kind = MergeAlbumKind::Skip;
-	int from = 0;
-	int till = 0;
+struct MergeAlbumCounts {
+	int media = 0;
+	int groups = 0;
+	int texts = 0;
 };
 
 struct MergeAlbumResult {
@@ -74,6 +68,7 @@ private:
 	base::flat_set<FullMsgId> _copied;
 	base::flat_set<FullMsgId> _deleted;
 	std::vector<Target> _targets;
+	bool _merged = false;
 
 };
 
@@ -88,9 +83,8 @@ private:
 	const std::vector<PeerId> &sourcePeers,
 	int maxItems = 10);
 
-[[nodiscard]] TextWithEntities DedupeMergeText(const TextWithEntities &text);
-[[nodiscard]] TextWithEntities SummarizeMergeCaptions(
-	const std::vector<TextWithEntities> &captions);
+[[nodiscard]] MergeAlbumCounts CountMergedAlbums(
+	const std::vector<not_null<HistoryItem*>> &items);
 [[nodiscard]] QString SourceMessageLink(not_null<HistoryItem*> item);
 
 void SendMergedAlbums(
@@ -103,6 +97,7 @@ void CleanupMergedSources(
 	not_null<Main::Session*> session,
 	const MessageIdsList &ids,
 	std::shared_ptr<SelectedAction> progress = nullptr,
-	Fn<void(const MessageIdsList &)> deleted = nullptr);
+	Fn<void(const MessageIdsList &)> deleted = nullptr,
+	bool includeBotChats = true);
 
 } // namespace Api

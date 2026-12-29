@@ -40,24 +40,16 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/text/text_entity.h"
 #include "ui/text/text_utilities.h"
 
-#include <QtCore/QRegularExpression>
-#include <QtCore/QSet>
-#include <QtCore/QStringList>
-
 #include <algorithm>
 #include <optional>
 
 namespace Api {
 namespace {
 
-constexpr auto kMergeMessageTextLimit = 4096;
-constexpr auto kMinSentenceChars = 12;
-
 struct MergeAlbumMedia {
 	PhotoData *photo = nullptr;
 	DocumentData *document = nullptr;
 	Data::FileOrigin origin;
-	TextWithEntities caption;
 	FullMsgId sourceId;
 };
 
@@ -131,621 +123,10 @@ void CopyMergeGroup(
 		MTPstring());
 }
 
-[[nodiscard]] const QRegularExpression &MergeTagTokenRe() {
-	static const auto re = QRegularExpression(
-		QString::fromUtf8(
-			R"((?:https?://|www\.)[^\s<>\[\]{}]+|t\.me/[^\s<>\[\]{}]+|#[^\s#@]+|@[A-Za-z0-9_]{4,32})"),
-		QRegularExpression::CaseInsensitiveOption);
-	return re;
-}
-
-[[nodiscard]] QString MergeTagKey(QString token) {
-	token = token.toLower();
-	const auto strip = u".,;:!?)/"_q;
-	while (!token.isEmpty() && strip.contains(token.back())) {
-		token.chop(1);
-	}
-	if (token.startsWith(u"http://"_q)) {
-		token = u"https://"_q + token.mid(7);
-	} else if (token.startsWith(u"www."_q)) {
-		token = u"https://"_q + token;
-	} else if (token.startsWith(u"t.me/"_q)) {
-		token = u"https://"_q + token;
-	}
-	while (token.endsWith(u'/')) {
-		token.chop(1);
-	}
-	return token;
-}
-
-[[nodiscard]] QString StripMergeTags(const QString &text) {
-	auto result = text;
-	result.replace(MergeTagTokenRe(), QString());
-	return result;
-}
-
-struct MappedText {
-	QString text;
-	std::vector<int> origin;
-};
-
-void AppendSourceRange(
-		MappedText &out,
-		const QString &text,
-		int from,
-		int till) {
-	if (till <= from) {
-		return;
-	}
-	out.text.append(text.mid(from, till - from));
-	out.origin.reserve(out.origin.size() + (till - from));
-	for (auto i = from; i != till; ++i) {
-		out.origin.push_back(i);
-	}
-}
-
-void AppendSynthetic(MappedText &out, QChar ch) {
-	out.text.append(ch);
-	out.origin.push_back(-1);
-}
-
-[[nodiscard]] bool IsMergeLinkEntity(EntityType type) {
-	return (type == EntityType::Url) || (type == EntityType::CustomUrl);
-}
-
-void TrimEdges(TextWithEntities &result) {
-	auto end = result.text.size();
-	while (end > 0 && result.text.at(end - 1).isSpace()) {
-		--end;
-	}
-	if (!end) {
-		result = {};
-		return;
-	}
-	if (end < result.text.size()) {
-		for (auto &entity : result.entities) {
-			entity.updateTextEnd(end);
-		}
-		result.text.resize(end);
-	}
-	auto start = 0;
-	while (start < result.text.size() && result.text.at(start).isSpace()) {
-		++start;
-	}
-	if (start > 0) {
-		for (auto &entity : result.entities) {
-			entity.shiftLeft(start);
-		}
-		result.text.remove(0, start);
-	}
-	auto write = 0;
-	for (auto read = 0; read != result.entities.size(); ++read) {
-		const auto entity = result.entities[read];
-		if (entity.length() > 0 && entity.validForText(result.text.size())) {
-			if (write != read) {
-				result.entities[write] = entity;
-			}
-			++write;
-		}
-	}
-	if (write != result.entities.size()) {
-		result.entities.erase(
-			result.entities.begin() + write,
-			result.entities.end());
-	}
-}
-
-[[nodiscard]] TextWithEntities PreserveLinkText(const TextWithEntities &source) {
-	auto result = TextWithEntities();
-	result.text = source.text;
-	result.entities.reserve(source.entities.size());
-	for (const auto &entity : source.entities) {
-		if (!IsMergeLinkEntity(entity.type())
-			|| !entity.validForText(source.text.size())) {
-			continue;
-		}
-		result.entities.push_back(entity);
-	}
-	return result;
-}
-
-[[nodiscard]] TextWithEntities FinishLinkEntities(
-		QString text,
-		const EntitiesInText &entities,
-		const std::vector<int> &origin,
-		int sourceLength) {
-	auto result = TextWithEntities();
-	result.text = std::move(text);
-	if (int(origin.size()) != result.text.size() || sourceLength < 0) {
-		return result;
-	}
-	auto sourceToOut = std::vector<int>(sourceLength, -1);
-	for (auto out = 0; out != int(origin.size()); ++out) {
-		const auto src = origin[out];
-		if (src >= 0 && src < sourceLength) {
-			sourceToOut[src] = out;
-		}
-	}
-	result.entities.reserve(entities.size());
-	for (const auto &entity : entities) {
-		if (!IsMergeLinkEntity(entity.type())
-			|| !entity.validForText(sourceLength)) {
-			continue;
-		}
-		const auto start = entity.offset();
-		const auto end = start + entity.length();
-		auto outFirst = -1;
-		auto outLast = -1;
-		auto kept = 0;
-		auto keptStart = start;
-		auto keptEnd = start;
-		for (auto index = start; index != end; ++index) {
-			const auto out = sourceToOut[index];
-			if (out < 0) {
-				continue;
-			} else if (outFirst < 0) {
-				outFirst = out;
-				keptStart = index;
-			}
-			outLast = out;
-			keptEnd = index + 1;
-			++kept;
-		}
-		if (kept <= 0 || (outLast - outFirst + 1) != kept) {
-			continue;
-		}
-		auto hole = false;
-		for (auto index = keptStart; index != keptEnd; ++index) {
-			if (sourceToOut[index] < 0) {
-				hole = true;
-				break;
-			}
-		}
-		if (hole) {
-			continue;
-		}
-		result.entities.push_back(EntityInText(
-			entity.type(),
-			outFirst,
-			kept,
-			entity.data()));
-	}
-	std::stable_sort(
-		result.entities.begin(),
-		result.entities.end(),
-		[](const EntityInText &a, const EntityInText &b) {
-			if (a.offset() < b.offset()) {
-				return true;
-			} else if (a.offset() > b.offset()) {
-				return false;
-			}
-			return a.length() > b.length();
-		});
-	return result;
-}
-
-[[nodiscard]] MappedText DedupeHashtagsAndMentionsMapped(const QString &text) {
-	auto seen = QSet<QString>();
-	auto result = MappedText();
-	result.text.reserve(text.size());
-	result.origin.reserve(text.size());
-	auto last = 0;
-	for (auto it = MergeTagTokenRe().globalMatch(text); it.hasNext();) {
-		const auto match = it.next();
-		AppendSourceRange(result, text, last, match.capturedStart());
-		const auto token = match.captured(0);
-		const auto key = MergeTagKey(token);
-		if (!seen.contains(key)) {
-			seen.insert(key);
-			AppendSourceRange(
-				result,
-				text,
-				match.capturedStart(),
-				match.capturedEnd());
-		}
-		last = match.capturedEnd();
-	}
-	AppendSourceRange(result, text, last, text.size());
-	return result;
-}
-
-[[nodiscard]] QString LineFingerprint(const QString &line) {
-	return StripMergeTags(line).simplified().toLower();
-}
-
-[[nodiscard]] int CompactLen(const QString &text) {
-	auto compact = text;
-	compact.remove(QRegularExpression(u"\\s+"_q));
-	auto total = 0;
-	for (const auto &ch : compact) {
-		const auto code = ch.unicode();
-		if (code >= 0x4E00 && code <= 0x9FFF) {
-			total += 2;
-		} else if (ch.isLetterOrNumber()) {
-			total += 1;
-		}
-	}
-	return total;
-}
-
-[[nodiscard]] bool IsSubstantialSentence(const QString &fingerprint) {
-	return CompactLen(fingerprint) >= kMinSentenceChars;
-}
-
-[[nodiscard]] QString ParagraphFingerprint(const QStringList &lines) {
-	auto parts = QStringList();
-	for (const auto &line : lines) {
-		const auto part = LineFingerprint(line);
-		if (!part.isEmpty()) {
-			parts.push_back(part);
-		}
-	}
-	return parts.join(u'\n');
-}
-
-[[nodiscard]] std::vector<int> DedupeLineRunIndices(const QStringList &lines) {
-	auto kept = QStringList();
-	auto indices = std::vector<int>();
-	auto seenLongLines = QSet<QString>();
-	auto seenPairs = QSet<QString>();
-	auto index = 0;
-	while (index < lines.size()) {
-		auto line = lines[index];
-		while (!line.isEmpty() && line.back().isSpace()) {
-			line.chop(1);
-		}
-		const auto fingerprint = LineFingerprint(line);
-		if (fingerprint.isEmpty()) {
-			if (!line.trimmed().isEmpty()) {
-				kept.push_back(line);
-				indices.push_back(index);
-			}
-			++index;
-			continue;
-		}
-		if (index + 1 < lines.size()) {
-			const auto pair = fingerprint
-				+ u'\n'
-				+ LineFingerprint(lines[index + 1]);
-			if (!QString(pair).remove(u'\n').isEmpty()
-				&& seenPairs.contains(pair)) {
-				index += 2;
-				continue;
-			}
-		}
-		if (IsSubstantialSentence(fingerprint)
-			&& seenLongLines.contains(fingerprint)) {
-			++index;
-			continue;
-		}
-		kept.push_back(line);
-		indices.push_back(index);
-		if (IsSubstantialSentence(fingerprint)) {
-			seenLongLines.insert(fingerprint);
-		}
-		if (kept.size() >= 2) {
-			seenPairs.insert(
-				LineFingerprint(kept[kept.size() - 2])
-				+ u'\n'
-				+ LineFingerprint(kept.back()));
-		}
-		++index;
-	}
-	return indices;
-}
-
-struct TextSpan {
-	int from = 0;
-	int till = 0;
-};
-
-[[nodiscard]] const QRegularExpression &ParagraphGapRe() {
-	static const auto re = QRegularExpression(u"\\n\\s*\\n"_q);
-	return re;
-}
-
-[[nodiscard]] std::vector<TextSpan> ParagraphSpans(const QString &text) {
-	auto result = std::vector<TextSpan>();
-	auto last = 0;
-	for (auto it = ParagraphGapRe().globalMatch(text); it.hasNext();) {
-		const auto match = it.next();
-		result.push_back({ last, int(match.capturedStart()) });
-		last = int(match.capturedEnd());
-	}
-	result.push_back({ last, int(text.size()) });
-	return result;
-}
-
-struct LineSpan {
-	int from = 0;
-	int till = 0;
-	int newline = -1;
-};
-
-[[nodiscard]] std::vector<LineSpan> LinesOf(
-		const QString &text,
-		int paraFrom,
-		int paraTill) {
-	auto result = std::vector<LineSpan>();
-	auto start = paraFrom;
-	for (auto i = paraFrom; i <= paraTill; ++i) {
-		if (i != paraTill && text[i] != QChar('\n')) {
-			continue;
-		}
-		auto till = i;
-		while (till > start && text[till - 1].isSpace()) {
-			--till;
-		}
-		result.push_back({
-			.from = start,
-			.till = till,
-			.newline = (i < paraTill) ? i : -1,
-		});
-		start = i + 1;
-	}
-	return result;
-}
-
-[[nodiscard]] MappedText DedupeRepeatedParagraphsMapped(const QString &text) {
-	auto result = MappedText();
-	const auto paragraphs = ParagraphSpans(text);
-	auto seen = QSet<QString>();
-	auto seenLineFps = QSet<QString>();
-	for (const auto &paragraph : paragraphs) {
-		const auto rawLines = LinesOf(text, paragraph.from, paragraph.till);
-		auto lineStrings = QStringList();
-		lineStrings.reserve(int(rawLines.size()));
-		for (const auto &line : rawLines) {
-			lineStrings.push_back(text.mid(line.from, line.till - line.from));
-		}
-		const auto keptIndices = DedupeLineRunIndices(lineStrings);
-		struct KeptLine {
-			int rawIndex = 0;
-			int from = 0;
-			int till = 0;
-			int newline = -1;
-			QString text;
-		};
-		auto cleaned = std::vector<KeptLine>();
-		cleaned.reserve(keptIndices.size());
-		for (const auto index : keptIndices) {
-			const auto &line = rawLines[index];
-			const auto &lineText = lineStrings[index];
-			if (lineText.trimmed().isEmpty()) {
-				continue;
-			}
-			cleaned.push_back({
-				.rawIndex = index,
-				.from = line.from,
-				.till = line.till,
-				.newline = line.newline,
-				.text = lineText,
-			});
-		}
-		if (cleaned.empty()) {
-			continue;
-		}
-		auto cleanedText = QString();
-		for (auto i = 0; i != int(cleaned.size()); ++i) {
-			if (i) {
-				cleanedText.append(u'\n');
-			}
-			cleanedText.append(cleaned[i].text);
-		}
-		const auto fingerprint = ParagraphFingerprint(cleanedText.split(u'\n'));
-		auto lineFps = QStringList();
-		auto lineCount = 0;
-		for (const auto &line : cleanedText.split(u'\n')) {
-			if (!line.trimmed().isEmpty()) {
-				++lineCount;
-			}
-			const auto fp = LineFingerprint(line);
-			if (!fp.isEmpty()) {
-				lineFps.push_back(fp);
-			}
-		}
-		const auto substantial = (lineCount >= 2)
-			|| IsSubstantialSentence(fingerprint);
-		if (seen.contains(fingerprint)) {
-			continue;
-		}
-		if (!lineFps.isEmpty()) {
-			auto allSeen = true;
-			for (const auto &fp : lineFps) {
-				if (!seenLineFps.contains(fp)) {
-					allSeen = false;
-					break;
-				}
-			}
-			if (allSeen) {
-				continue;
-			}
-		}
-		if (substantial && !fingerprint.isEmpty()) {
-			seen.insert(fingerprint);
-		}
-		for (const auto &fp : lineFps) {
-			seenLineFps.insert(fp);
-		}
-		if (!result.text.isEmpty()) {
-			AppendSynthetic(result, QChar('\n'));
-		}
-		for (auto i = 0; i != int(cleaned.size()); ++i) {
-			if (i) {
-				const auto &prev = cleaned[i - 1];
-				const auto adjacent = (cleaned[i].rawIndex == (prev.rawIndex + 1));
-				if (adjacent
-					&& prev.newline >= 0
-					&& prev.newline < text.size()) {
-					AppendSourceRange(
-						result,
-						text,
-						prev.newline,
-						prev.newline + 1);
-				} else {
-					AppendSynthetic(result, QChar('\n'));
-				}
-			}
-			AppendSourceRange(
-				result,
-				text,
-				cleaned[i].from,
-				cleaned[i].till);
-		}
-	}
-	return result;
-}
-
-[[nodiscard]] int SafeCut(
-		const TextWithEntities &text,
-		int from,
-		int proposed) {
-	auto cut = proposed;
-	const auto pull = [&](int start, int end) {
-		if (start < cut && end > cut && start > from) {
-			cut = start;
-		}
-	};
-	for (const auto &entity : text.entities) {
-		if (!IsMergeLinkEntity(entity.type())) {
-			continue;
-		}
-		pull(entity.offset(), entity.offset() + entity.length());
-	}
-	for (auto it = MergeTagTokenRe().globalMatch(text.text); it.hasNext();) {
-		const auto match = it.next();
-		pull(int(match.capturedStart()), int(match.capturedEnd()));
-	}
-	return (cut > from) ? cut : proposed;
-}
-
-[[nodiscard]] std::vector<TextWithEntities> SplitTextChunks(
-		TextWithEntities text,
-		int limit) {
-	TrimEdges(text);
-	auto result = std::vector<TextWithEntities>();
-	if (text.text.isEmpty()) {
-		return result;
-	} else if (text.text.size() <= limit) {
-		result.push_back(std::move(text));
-		return result;
-	}
-	struct Seg {
-		int from = 0;
-		int till = 0;
-		bool synthetic = false;
-	};
-	const auto build = [&](const std::vector<Seg> &segs) {
-		auto mapped = MappedText();
-		for (auto i = 0; i != int(segs.size()); ++i) {
-			if (i) {
-				const auto &prev = segs[i - 1];
-				const auto &cur = segs[i];
-				if (!prev.synthetic
-					&& !cur.synthetic
-					&& prev.till >= 0
-					&& (prev.till + 1) == cur.from
-					&& prev.till < text.text.size()
-					&& text.text.at(prev.till) == QChar('\n')) {
-					AppendSourceRange(
-						mapped,
-						text.text,
-						prev.till,
-						prev.till + 1);
-				} else {
-					AppendSynthetic(mapped, QChar('\n'));
-				}
-			}
-			const auto &seg = segs[i];
-			if (seg.synthetic) {
-				AppendSynthetic(mapped, QChar(' '));
-			} else {
-				AppendSourceRange(mapped, text.text, seg.from, seg.till);
-			}
-		}
-		return FinishLinkEntities(
-			std::move(mapped.text),
-			text.entities,
-			mapped.origin,
-			text.text.size());
-	};
-	auto current = std::vector<Seg>();
-	auto currentSize = 0;
-	const auto emitCurrent = [&] {
-		if (current.empty()) {
-			return;
-		}
-		result.push_back(build(current));
-		current.clear();
-		currentSize = 0;
-	};
-	const auto appendPiece = [&](Seg seg, int segSize) {
-		const auto extra = current.empty() ? 0 : 1;
-		if ((currentSize + extra + segSize) <= limit) {
-			current.push_back(seg);
-			currentSize += extra + segSize;
-			return;
-		}
-		emitCurrent();
-		if (seg.synthetic || segSize <= limit) {
-			current.push_back(seg);
-			currentSize = segSize;
-			return;
-		}
-		auto from = seg.from;
-		const auto till = seg.till;
-		while ((till - from) > limit) {
-			auto cut = from + limit;
-			const auto safe = SafeCut(text, from, cut);
-			if (safe > from && safe < till) {
-				cut = safe;
-			}
-			auto piece = std::vector<Seg>();
-			piece.push_back({
-				.from = from,
-				.till = cut,
-				.synthetic = false,
-			});
-			result.push_back(build(piece));
-			from = cut;
-		}
-		current.push_back({
-			.from = from,
-			.till = till,
-			.synthetic = false,
-		});
-		currentSize = till - from;
-	};
-	const auto size = text.text.size();
-	auto lineFrom = 0;
-	for (auto i = 0; i <= size; ++i) {
-		if (i != size && text.text[i] != QChar('\n')) {
-			continue;
-		}
-		if (lineFrom == i) {
-			appendPiece({
-				.from = 0,
-				.till = 0,
-				.synthetic = true,
-			}, 1);
-		} else {
-			appendPiece({
-				.from = lineFrom,
-				.till = i,
-				.synthetic = false,
-			}, i - lineFrom);
-		}
-		lineFrom = i + 1;
-	}
-	emitCurrent();
-	return result;
-}
-
 [[nodiscard]] bool IsMergeAlbumTextItem(not_null<HistoryItem*> item) {
 	if (item->forbidsSaving()
 		|| item->isService()
-		|| !item->isRegular()
-		|| ClassifyMergeAlbumKind(item) != MergeAlbumKind::Skip) {
+		|| !item->isRegular()) {
 		return false;
 	} else if (item->originalText().text.trimmed().isEmpty()) {
 		return false;
@@ -754,185 +135,63 @@ struct LineSpan {
 	return !media || media->webpage();
 }
 
-[[nodiscard]] int FindNearestMediaIndex(
-		const std::vector<int> &mediaItemIndices,
-		int textItemIndex) {
-	auto bestMedia = -1;
-	auto bestDist = 0;
-	for (auto i = 0; i != int(mediaItemIndices.size()); ++i) {
-		const auto itemIndex = mediaItemIndices[i];
-		const auto dist = (itemIndex > textItemIndex)
-			? (itemIndex - textItemIndex)
-			: (textItemIndex - itemIndex);
-		if (bestMedia < 0 || dist <= bestDist) {
-			bestDist = dist;
-			bestMedia = i;
-		}
-	}
-	return bestMedia;
-}
-
-struct MergeSlot {
-	enum class Type : uchar {
-		Skip,
-		Media,
-		Text,
-	};
-
-	Type type = Type::Skip;
-	MergeAlbumKind kind = MergeAlbumKind::Skip;
-	MergeAlbumMedia media;
-	TextWithEntities text;
-	FullMsgId sourceId;
-	int mediaIndex = -1;
-	int sourceKey = -1;
-};
-
-struct MergePrepared {
-	std::vector<MergeSlot> slots;
-	int sourceCount = 0;
-};
-
-struct SourceCaptionTarget {
-	std::vector<TextWithEntities> parts;
-	int packedGroup = -1;
-};
-
-[[nodiscard]] MergePrepared PrepareMergeSlots(
+[[nodiscard]] std::vector<AlbumMerge::Batch> PrepareMergedAlbums(
 		const std::vector<not_null<HistoryItem*>> &items) {
-	auto prepared = MergePrepared();
-	prepared.slots.reserve(items.size());
-	auto mediaItemIndices = std::vector<int>();
-	auto lastGroupId = MessageGroupId();
-	auto lastWasGrouped = false;
-	for (auto i = 0; i != int(items.size()); ++i) {
-		const auto item = items[i];
+	if (items.empty()) {
+		return {};
+	}
+	auto input = std::vector<AlbumMerge::Item>();
+	input.reserve(items.size());
+	auto albums = base::flat_map<MessageGroupId, int>();
+	for (const auto item : items) {
 		const auto kind = ClassifyMergeAlbumKind(item);
-		auto slot = MergeSlot{ .sourceId = item->fullId() };
-		if (kind != MergeAlbumKind::Skip) {
+		auto &entry = input.emplace_back();
+		entry.kind = kind;
+		if (kind == MergeAlbumKind::Skip) {
+			if (IsMergeAlbumTextItem(item)) {
+				entry.text = item->originalText();
+			}
+			continue;
+		}
+		if (kind == MergeAlbumKind::PhotoVideo) {
 			const auto media = item->media();
-			slot.type = MergeSlot::Type::Media;
-			slot.kind = kind;
-			auto caption = PreserveLinkText(item->originalText());
-			TrimEdges(caption);
-			slot.media = {
-				.origin = item->fullId(),
-				.caption = std::move(caption),
-				.sourceId = item->fullId(),
-			};
 			if (const auto photo = media->photo()) {
-				slot.media.photo = photo;
+				entry.photoId = photo->id;
 			} else {
-				slot.media.document = media->document();
-			}
-			if (slot.media.photo || slot.media.document) {
-				const auto groupId = item->groupId();
-				if (!groupId
-					|| !lastWasGrouped
-					|| groupId != lastGroupId) {
-					slot.sourceKey = prepared.sourceCount++;
-					lastGroupId = groupId;
-					lastWasGrouped = bool(groupId);
-				} else {
-					slot.sourceKey = prepared.sourceCount - 1;
-				}
-				slot.mediaIndex = int(mediaItemIndices.size());
-				mediaItemIndices.push_back(i);
-				prepared.slots.push_back(std::move(slot));
-				continue;
-			}
-			slot = MergeSlot{ .sourceId = item->fullId() };
-		}
-		if (IsMergeAlbumTextItem(item)) {
-			slot.type = MergeSlot::Type::Text;
-			slot.text = PreserveLinkText(item->originalText());
-			TrimEdges(slot.text);
-		}
-		prepared.slots.push_back(std::move(slot));
-	}
-	for (auto i = 0; i != int(prepared.slots.size()); ++i) {
-		if (prepared.slots[i].type == MergeSlot::Type::Text) {
-			prepared.slots[i].mediaIndex = FindNearestMediaIndex(
-				mediaItemIndices,
-				i);
-		}
-	}
-	return prepared;
-}
-
-[[nodiscard]] std::vector<SourceCaptionTarget> AssignSourceCaptions(
-		const std::vector<MergeSlot> &slots,
-		const std::vector<MergeAlbumGroup> &groups,
-		int sourceCount) {
-	struct Range {
-		int first = -1;
-		int last = -1;
-		std::vector<TextWithEntities> parts;
-	};
-	auto ranges = std::vector<Range>(sourceCount);
-	auto mediaSourceKeys = std::vector<int>();
-	for (const auto &slot : slots) {
-		if (slot.type != MergeSlot::Type::Media || slot.sourceKey < 0) {
-			continue;
-		}
-		if (slot.mediaIndex >= int(mediaSourceKeys.size())) {
-			mediaSourceKeys.resize(slot.mediaIndex + 1, -1);
-		}
-		mediaSourceKeys[slot.mediaIndex] = slot.sourceKey;
-		auto &range = ranges[slot.sourceKey];
-		if (range.first < 0) {
-			range.first = slot.mediaIndex;
-		}
-		range.last = slot.mediaIndex;
-		if (!slot.media.caption.empty()) {
-			range.parts.push_back(slot.media.caption);
-		}
-	}
-	const auto groupOf = [&](int mediaIndex) {
-		for (auto i = 0; i != int(groups.size()); ++i) {
-			if (mediaIndex >= groups[i].from
-				&& mediaIndex < groups[i].till) {
-				return i;
+				entry.videoId = media->document()->id;
 			}
 		}
-		return -1;
-	};
-	auto result = std::vector<SourceCaptionTarget>(sourceCount);
-	for (auto key = 0; key != sourceCount; ++key) {
-		const auto &range = ranges[key];
-		if (range.first < 0) {
-			continue;
+		if (const auto group = item->groupId()) {
+			entry.source = albums.emplace(group, int(input.size()) - 1)
+				.first->second;
 		}
-		const auto firstGroup = groupOf(range.first);
-		const auto lastGroup = groupOf(range.last);
-		auto packed = firstGroup;
-		if (firstGroup >= 0
-			&& firstGroup != lastGroup
-			&& groups[firstGroup].from < int(mediaSourceKeys.size())
-			&& mediaSourceKeys[groups[firstGroup].from] != key) {
-			packed = lastGroup;
-		}
-		result[key] = {
-			.parts = range.parts,
-			.packedGroup = packed,
-		};
+		entry.text = item->originalText();
 	}
-	return result;
+	return AlbumMerge::Prepare(
+		input,
+		Ui::MaxAlbumItems(),
+		items.front()->history()->session().serverConfig().captionLengthMax);
 }
 
 void SendTextChunks(
 		SendAction action,
-		const TextWithEntities &text) {
+		const std::vector<TextWithEntities> &chunks) {
 	action.clearDraft = false;
 	auto &api = action.history->session().api();
-	for (const auto &chunk : SplitTextChunks(text, kMergeMessageTextLimit)) {
+	for (const auto &chunk : chunks) {
 		auto message = MessageToSend(action);
 		message.textWithTags = {
 			chunk.text,
 			TextUtilities::ConvertEntitiesToTextTags(chunk.entities),
 		};
-		message.action.clearDraft = false;
-		api.sendMessage(std::move(message));
+		api.sendMessage(std::move(message), std::nullopt, [=](bool sent) {
+			if (!sent && action.progress && !action.progress->failed()) {
+				if (const auto failed = action.progress->add(
+						tr::lng_selected_action_text(tr::now), 1)) {
+					failed->fail(u"Album text was not sent"_q);
+				}
+			}
+		});
 	}
 }
 
@@ -943,7 +202,7 @@ void SendTextWithEntities(
 		return;
 	}
 	action.clearDraft = false;
-	for (const auto &chunk : SplitTextChunks(text, kMergeMessageTextLimit)) {
+	for (const auto &chunk : AlbumMerge::SplitText(text)) {
 		auto message = MessageToSend(action);
 		message.textWithTags = {
 			chunk.text,
@@ -1383,90 +642,30 @@ MergeAlbumKind ClassifyMergeAlbumKind(not_null<HistoryItem*> item) {
 std::vector<MergeAlbumGroup> PackAlbumGroups(
 		const std::vector<MergeAlbumKind> &kinds,
 		int maxItems) {
-	return PackAlbumGroups(kinds, {}, maxItems);
+	return AlbumMerge::Pack(kinds, {}, maxItems);
 }
 
 std::vector<MergeAlbumGroup> PackAlbumGroups(
 		const std::vector<MergeAlbumKind> &kinds,
 		const std::vector<PeerId> &sourcePeers,
 		int maxItems) {
-	Expects(maxItems > 0);
-	Expects(sourcePeers.empty() || sourcePeers.size() == kinds.size());
-
-	auto result = std::vector<MergeAlbumGroup>();
-	auto from = -1;
-	auto kind = MergeAlbumKind::Skip;
-	const auto sameSource = [&](int i) {
-		return sourcePeers.empty()
-			|| (sourcePeers[i] == sourcePeers[from]);
-	};
-	const auto flush = [&](int till) {
-		if (from >= 0 && till > from) {
-			result.push_back({
-				.kind = kind,
-				.from = from,
-				.till = till,
-			});
-		}
-		from = -1;
-		kind = MergeAlbumKind::Skip;
-	};
-	for (auto i = 0; i != int(kinds.size()); ++i) {
-		const auto current = kinds[i];
-		if (current == MergeAlbumKind::Skip) {
-			flush(i);
-			continue;
-		} else if (from < 0) {
-			from = i;
-			kind = current;
-			continue;
-		} else if (current != kind
-			|| !sameSource(i)
-			|| (i - from) == maxItems) {
-			flush(i);
-			from = i;
-			kind = current;
-		}
+	auto peers = std::vector<uint64>();
+	peers.reserve(sourcePeers.size());
+	for (const auto peer : sourcePeers) {
+		peers.push_back(peer.value);
 	}
-	flush(int(kinds.size()));
+	return AlbumMerge::Pack(kinds, peers, maxItems);
+}
+
+MergeAlbumCounts CountMergedAlbums(
+		const std::vector<not_null<HistoryItem*>> &items) {
+	auto result = MergeAlbumCounts();
+	for (const auto &group : PrepareMergedAlbums(items)) {
+		++result.groups;
+		result.media += int(group.media.size());
+		result.texts += int(group.overflow.size());
+	}
 	return result;
-}
-
-TextWithEntities DedupeMergeText(const TextWithEntities &text) {
-	const auto tags = DedupeHashtagsAndMentionsMapped(text.text);
-	auto paragraphs = DedupeRepeatedParagraphsMapped(tags.text);
-	auto origin = std::vector<int>();
-	origin.reserve(paragraphs.origin.size());
-	for (const auto mid : paragraphs.origin) {
-		if (mid >= 0 && mid < int(tags.origin.size())) {
-			origin.push_back(tags.origin[mid]);
-		} else {
-			origin.push_back(-1);
-		}
-	}
-	return FinishLinkEntities(
-		std::move(paragraphs.text),
-		text.entities,
-		origin,
-		text.text.size());
-}
-
-TextWithEntities SummarizeMergeCaptions(
-		const std::vector<TextWithEntities> &captions) {
-	auto combined = TextWithEntities();
-	for (const auto &caption : captions) {
-		auto part = caption;
-		TrimEdges(part);
-		if (part.text.isEmpty()) {
-			continue;
-		}
-		if (!combined.text.isEmpty()) {
-			combined.append(u"\n"_q);
-		}
-		combined.append(u"- "_q);
-		combined.append(std::move(part));
-	}
-	return DedupeMergeText(combined);
 }
 
 QString SourceMessageLink(not_null<HistoryItem*> item) {
@@ -1534,57 +733,15 @@ void SendMergedAlbums(
 		Fn<void(MergeAlbumResult)> done,
 		std::shared_ptr<SourceLinkTracker> sourceLinks) {
 	action.clearDraft = false;
-	const auto session = &action.history->session();
-	const auto captionLimit = session->serverConfig().captionLengthMax;
-	auto prepared = PrepareMergeSlots(items);
-	auto media = std::vector<MergeAlbumMedia>();
-	auto kinds = std::vector<MergeAlbumKind>();
-	auto skipped = 0;
-	media.reserve(prepared.slots.size());
-	kinds.reserve(prepared.slots.size());
-	for (const auto &slot : prepared.slots) {
-		if (slot.type == MergeSlot::Type::Media) {
-			media.push_back(slot.media);
-			kinds.push_back(slot.kind);
-		} else if (slot.type == MergeSlot::Type::Skip
-			|| slot.mediaIndex < 0) {
-			++skipped;
-		}
-	}
-	auto result = MergeAlbumResult{ .skipped = skipped };
-	if (action.progress) {
-		action.progress->skip(skipped, u"Unsupported media"_q);
-	}
-	if (media.empty()) {
-		LOG(("MergeAlbum: no media dest=%1 selected=%2 skipped=%3"
-		).arg(action.history->peer->id.value
-		).arg(items.size()
-		).arg(result.skipped));
-		if (done) {
-			done(std::move(result));
-		}
-		return;
-	}
-	Expects(kinds.size() == media.size());
-	const auto groups = PackAlbumGroups(kinds, Ui::MaxAlbumItems());
-	if (groups.empty()) {
-		if (done) {
-			done(std::move(result));
-		}
-		return;
-	}
-	auto sourceCaptions = AssignSourceCaptions(
-		prepared.slots,
-		groups,
-		prepared.sourceCount);
-
+	struct Group {
+		std::vector<MergeAlbumMedia> media;
+		MessageIdsList sources;
+		TextWithEntities caption;
+		std::vector<TextWithEntities> overflow;
+	};
 	struct State {
 		SendAction action;
-		std::vector<MergeSlot> slots;
-		std::vector<MergeAlbumMedia> media;
-		std::vector<MergeAlbumGroup> groups;
-		std::vector<SourceCaptionTarget> sourceCaptions;
-		int sourceCount = 0;
+		std::vector<Group> groups;
 		MergeAlbumResult result;
 		int index = 0;
 		Fn<void(MergeAlbumResult)> done;
@@ -1592,27 +749,51 @@ void SendMergedAlbums(
 	};
 	const auto state = std::make_shared<State>(State{
 		.action = action,
-		.slots = std::move(prepared.slots),
-		.media = std::move(media),
-		.groups = groups,
-		.sourceCaptions = std::move(sourceCaptions),
-		.sourceCount = prepared.sourceCount,
-		.result = std::move(result),
-		.index = 0,
 		.done = std::move(done),
 		.sourceLinks = std::move(sourceLinks),
 	});
+	auto skipped = int(items.size());
+	auto mediaCount = 0;
 	auto uniqueSources = base::flat_set<PeerId>();
-	for (const auto &item : state->media) {
-		uniqueSources.emplace(item.sourceId.peer);
+	for (auto &batch : PrepareMergedAlbums(items)) {
+		auto &group = state->groups.emplace_back();
+		group.caption = std::move(batch.caption);
+		group.overflow = std::move(batch.overflow);
+		for (const auto i : batch.media) {
+			const auto item = items[i];
+			const auto media = item->media();
+			group.media.push_back({
+				.photo = media->photo(),
+				.document = media->document(),
+				.origin = item->fullId(),
+				.sourceId = item->fullId(),
+			});
+		}
+		for (const auto i : batch.sources) {
+			const auto id = items[i]->fullId();
+			group.sources.push_back(id);
+			uniqueSources.emplace(id.peer);
+		}
+		mediaCount += int(group.media.size());
+		skipped -= int(group.sources.size());
+	}
+	state->result.skipped = skipped;
+	if (action.progress) {
+		action.progress->skip(skipped, u"Unsupported media"_q);
 	}
 	LOG(("MergeAlbum: start dest=%1 selected=%2 media=%3 groups=%4 sources=%5 skipped=%6"
 	).arg(action.history->peer->id.value
 	).arg(items.size()
-	).arg(state->media.size()
+	).arg(mediaCount
 	).arg(state->groups.size()
 	).arg(int(uniqueSources.size())
-	).arg(state->result.skipped));
+	).arg(skipped));
+	if (state->groups.empty()) {
+		if (state->done) {
+			state->done(std::move(state->result));
+		}
+		return;
+	}
 	state->action.history->session().api().sendAction(state->action);
 
 	const auto sendNext = [=](const auto &self) -> void {
@@ -1625,52 +806,12 @@ void SendMergedAlbums(
 			return;
 		}
 		const auto groupIndex = state->index++;
-		const auto group = state->groups[groupIndex];
-		auto batch = std::vector<MergeAlbumMedia>();
-		batch.reserve(group.till - group.from);
-		for (auto i = group.from; i != group.till; ++i) {
-			batch.push_back(state->media[i]);
-		}
-		auto captions = std::vector<TextWithEntities>();
-		auto sentIds = MessageIdsList();
-		auto emittedSources = std::vector<char>(state->sourceCount, 0);
-		captions.reserve(state->slots.size());
-		sentIds.reserve(state->slots.size());
-		for (const auto &slot : state->slots) {
-			if (slot.mediaIndex < group.from
-				|| slot.mediaIndex >= group.till) {
-				continue;
-			} else if (slot.type == MergeSlot::Type::Media) {
-				sentIds.push_back(slot.sourceId);
-				const auto key = slot.sourceKey;
-				if (key >= 0
-					&& key < state->sourceCount
-					&& !emittedSources[key]
-					&& state->sourceCaptions[key].packedGroup == groupIndex) {
-					emittedSources[key] = 1;
-					for (const auto &part : state->sourceCaptions[key].parts) {
-						captions.push_back(part);
-					}
-				}
-			} else if (slot.type == MergeSlot::Type::Text) {
-				if (!slot.text.empty()) {
-					captions.push_back(slot.text);
-				}
-				sentIds.push_back(slot.sourceId);
-			}
-		}
-		const auto merged = SummarizeMergeCaptions(captions);
-		auto caption = merged;
-		auto overflowText = TextWithEntities();
-		if (merged.text.size() > captionLimit) {
-			caption = {};
-			overflowText = merged;
-		}
-		const auto count = int(batch.size());
+		auto &group = state->groups[groupIndex];
+		const auto count = int(group.media.size());
 		SendMergeGroup(
 			state->action,
-			std::move(batch),
-			std::move(caption),
+			std::move(group.media),
+			std::move(group.caption),
 			tr::lng_selected_action_merge_group(
 				tr::now,
 				lt_peer,
@@ -1679,7 +820,7 @@ void SendMergedAlbums(
 				QString::number(groupIndex + 1),
 				lt_total,
 				QString::number(state->groups.size())),
-			sentIds,
+			group.sources,
 			state->sourceLinks,
 			[=](QString error) {
 			if (!error.isEmpty()) {
@@ -1696,13 +837,12 @@ void SendMergedAlbums(
 			if (count > 1) {
 				++state->result.albumCount;
 			}
+			const auto &sent = state->groups[groupIndex];
 			state->result.sentSourceIds.insert(
 				state->result.sentSourceIds.end(),
-				sentIds.begin(),
-				sentIds.end());
-			if (!overflowText.empty()) {
-				SendTextChunks(state->action, overflowText);
-			}
+				sent.sources.begin(),
+				sent.sources.end());
+			SendTextChunks(state->action, sent.overflow);
 			self(self);
 		});
 	};
@@ -1794,6 +934,7 @@ void SourceLinkTracker::add(
 		}
 	}
 	if (merged) {
+		_merged = true;
 		for (const auto &id : destIds) {
 			if (id.msg) {
 				_targets.push_back({ action, id, sources });
@@ -1847,7 +988,8 @@ void SourceLinkTracker::finish(bool deleteSources) {
 				for (const auto &id : ids) {
 					self->_deleted.emplace(id);
 				}
-			});
+			},
+			_merged);
 		_progress->afterRequests([self] {
 			self->appendRetainedLinks();
 		});
@@ -1920,7 +1062,7 @@ void SourceLinkTracker::appendRetainedLinks() {
 			}
 		} else if (canEdit
 			&& textEditable
-			&& combined.text.size() <= kMergeMessageTextLimit) {
+			&& combined.text.size() <= AlbumMerge::kMessageLimit) {
 			const auto requestId = EditTextMessage(
 				dest,
 				combined,
@@ -2186,7 +1328,8 @@ void CleanupMergedSources(
 		not_null<Main::Session*> session,
 		const MessageIdsList &ids,
 		std::shared_ptr<SelectedAction> progress,
-		Fn<void(const MessageIdsList &)> deleted) {
+		Fn<void(const MessageIdsList &)> deleted,
+		bool includeBotChats) {
 	auto byHistory = base::flat_map<not_null<History*>, QVector<MTPint>>();
 	auto seen = base::flat_set<FullMsgId>();
 	auto kept = 0;
@@ -2196,12 +1339,21 @@ void CleanupMergedSources(
 			continue;
 		}
 		const auto item = session->data().message(id);
-		if (!item
-			|| !item->isRegular()
-			|| !item->canDelete()
-			|| (!item->history()->peer->isChannel()
-				&& !item->history()->peer->isSelf()
-				&& !item->canDeleteForEveryone(now))) {
+		if (!item || !item->isRegular() || !item->canDelete()) {
+			++kept;
+			continue;
+		}
+		const auto peer = item->history()->peer;
+		const auto user = peer->asUser();
+		const auto botChat = includeBotChats
+			&& user
+			&& user->isBot()
+			&& !user->isSupport()
+			&& !user->isInaccessible();
+		if (!peer->isChannel()
+			&& !peer->isSelf()
+			&& !botChat
+			&& !item->canDeleteForEveryone(now)) {
 			++kept;
 			continue;
 		}

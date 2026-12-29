@@ -15,6 +15,8 @@ if (WIN32 AND NOT DESKTOP_APP_USE_PACKAGED
     nice_target_sources(test_text_contracts ${src_loc}
     PRIVATE
         tests/test_named_checks.hpp
+        api/api_merge_album_helpers.cpp
+        api/api_merge_album_helpers.h
         tests/test_text_contracts.cc
     )
 

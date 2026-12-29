@@ -269,6 +269,8 @@ PRIVATE
     api/api_sending.h
     api/api_merge_album.cpp
     api/api_merge_album.h
+    api/api_merge_album_helpers.cpp
+    api/api_merge_album_helpers.h
     api/api_sensitive_content.cpp
     api/api_sensitive_content.h
     api/api_share_themes.cpp

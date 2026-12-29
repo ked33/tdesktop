@@ -3833,13 +3833,6 @@ QPointer<Ui::BoxContent> ShowMergeAlbumMessagesBox(
 	struct State {
 		FnMut<void()> submitCallback;
 		int requestsLeft = 0;
-		int sentMedia = 0;
-		int mergedCount = 0;
-		bool failed = false;
-		QString error;
-		QString destinations;
-		QString sourceChat;
-		int mediaCount = 0;
 	};
 	const auto state = std::make_shared<State>();
 	state->submitCallback = std::move(successCallback);
@@ -3848,16 +3841,9 @@ QPointer<Ui::BoxContent> ShowMergeAlbumMessagesBox(
 		.session = session,
 		.countMessagesCallback = [=](const TextWithTags &comment) {
 			const auto items = history->owner().idsToItems(ids);
-			auto kinds = std::vector<Api::MergeAlbumKind>();
-			kinds.reserve(items.size());
-			for (const auto &entry : items) {
-				const auto kind = Api::ClassifyMergeAlbumKind(entry);
-				if (kind != Api::MergeAlbumKind::Skip) {
-					kinds.push_back(kind);
-				}
-			}
-			return int(Api::PackAlbumGroups(kinds).size())
-				+ (comment.empty() ? 0 : 1);
+			const auto counts = Api::CountMergedAlbums(items);
+			return counts.media + counts.texts
+				+ ComputeSendingMessagesCount(history, { .text = &comment });
 		},
 		.submitCallback = [=](
 				std::vector<not_null<Data::Thread*>> &&result,
@@ -3872,11 +3858,15 @@ QPointer<Ui::BoxContent> ShowMergeAlbumMessagesBox(
 			if (items.empty() || result.empty()) {
 				return;
 			}
+			const auto counts = Api::CountMergedAlbums(items);
+			const auto comments = ComputeSendingMessagesCount(
+				history,
+				{ .text = &comment });
 			const auto error = GetErrorForSending(
 				result,
 				{
 					.text = &comment,
-					.messagesCount = int(items.size()),
+					.messagesCount = counts.groups + counts.texts + comments,
 				});
 			if (error.error) {
 				Api::ReportSelectedActionError(session,
@@ -3889,16 +3879,6 @@ QPointer<Ui::BoxContent> ShowMergeAlbumMessagesBox(
 				return;
 			}
 			state->requestsLeft = int(result.size());
-			state->destinations = ChatHelpers::DestinationLines(result);
-			state->sourceChat = items.empty()
-				? QString()
-				: ChatHelpers::BracketChatName(items.front());
-			for (const auto &entry : items) {
-				if (Api::ClassifyMergeAlbumKind(entry)
-					!= Api::MergeAlbumKind::Skip) {
-					++state->mediaCount;
-				}
-			}
 			const auto show = navigation->parentController()->uiShow();
 			const auto progress = Api::SelectedAction::Start(session, show,
 				tr::lng_selected_merge_forward(tr::now), int(ids.size()));
@@ -3918,17 +3898,7 @@ QPointer<Ui::BoxContent> ShowMergeAlbumMessagesBox(
 				auto action = Api::SendAction(thread, options);
 				action.clearDraft = false;
 				action.progress = progress;
-				const auto finish = [=](Api::MergeAlbumResult sendResult) {
-					state->sentMedia += sendResult.sentMedia;
-					if (const auto merged = int(sendResult.sentSourceIds.size())) {
-						state->mergedCount = merged;
-					} else if (sendResult.sentMedia > state->mergedCount) {
-						state->mergedCount = sendResult.sentMedia;
-					}
-					if (!sendResult.error.isEmpty()) {
-						state->failed = true;
-						state->error = sendResult.error;
-					}
+				const auto finish = [=](Api::MergeAlbumResult) {
 					if (--state->requestsLeft) {
 						return;
 					}

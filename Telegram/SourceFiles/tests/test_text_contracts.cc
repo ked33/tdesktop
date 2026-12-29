@@ -5,6 +5,7 @@ the official desktop application for the Telegram messaging service.
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
+#include "api/api_merge_album_helpers.h"
 #include "base/integration.h"
 #include "tests/test_named_checks.hpp"
 #include "ui/effects/animations.h"
@@ -28,6 +29,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QMimeData>
 #include <QtCore/QRegularExpression>
 #include <QtCore/QSet>
+#include <QtCore/QStringList>
 #include <QtGui/QClipboard>
 #include <QtGui/QFontDatabase>
 #include <QtGui/QFontInfo>
@@ -1509,8 +1511,206 @@ void QueryPasteOnCommand(not_null<Ui::InputField*> field) {
 	});
 }
 
+[[nodiscard]] QString CheckMergedCaptions() {
+	struct Case {
+		QStringList parts;
+		QString expected;
+	};
+	const auto cases = std::vector<Case>{
+		{ { u"更新"_q, u"更新"_q, u"更新"_q }, u"- 更新"_q },
+		{ { u"甲"_q, u"1"_q, u"甲"_q, u"1"_q }, u"- 甲\n- 1"_q },
+		{ { u"👩‍👩‍👧"_q, u"👩‍👩‍👧"_q, u"👍🏽"_q, u"👍"_q },
+			u"- 👩‍👩‍👧\n- 👍🏽\n- 👍"_q },
+		{ { u"更新\n下载地址\n备用地址"_q, u"更新\n下载地址\n备用地址"_q },
+			u"- 更新\n下载地址\n备用地址"_q },
+		{ { u"甲\n乙\n\n丙\n丁"_q, u"甲\n乙"_q, u"丁\n丙"_q },
+			u"- 甲\n乙\n丙\n丁\n- 丁\n丙"_q },
+		{ { u"甲\n相同的正文行"_q, u"乙\n相同的正文行"_q },
+			u"- 甲\n相同的正文行\n- 乙\n相同的正文行"_q },
+		{ { u"  Test  A "_q, u"test A"_q, u"TES\u200BT A"_q, u"Test A!"_q },
+			u"- Test  A\n- Test A!"_q },
+		{ { u"- \u200B"_q, u"-"_q, u"\uFEFF"_q }, QString() },
+		{ { u"- - 已合并\n- \n- 已合并\n- #旅行"_q, u"已合并"_q },
+			u"- 已合并\n- #旅行"_q },
+		{ { u"-\n补充说明"_q, u"-100"_q, u"---"_q },
+			u"- 补充说明\n- -100\n- ---"_q },
+		{ { u"#风景"_q, u"#街拍"_q, u"#夜景"_q, u"#旅行"_q, u"#街拍"_q },
+			u"- #风景\n- #街拍\n- #夜景\n- #旅行"_q },
+		{ { u"@alice"_q, u"@alice"_q, u"#拍摄，第一天"_q, u"#拍摄，第二天"_q },
+			u"- @alice\n- #拍摄，第一天\n- #拍摄，第二天"_q },
+		{ { u"a@example.com"_q, u"b@example.com"_q },
+			u"- a@example.com\n- b@example.com"_q },
+		{ { u"今日更新 #图片 https://example.com/A"_q,
+			u"今日更新 #视频 https://example.com/B"_q,
+			u"今日更新 #图片 https://example.com/A"_q },
+			u"- 今日更新\n#图片 https://example.com/A\n#视频 https://example.com/B"_q },
+		{ { u"使用教程 https://example.com/A"_q, u"下载地址 https://example.com/A"_q },
+			u"- 使用教程 https://example.com/A\n- 下载地址 https://example.com/A"_q },
+		{ { u"https://t.me/+AbC"_q, u"https://t.me/+abc"_q,
+			u"https://example.com/?a=A"_q, u"https://example.com/?a=a"_q,
+			u"https://EXAMPLE.COM/?a=A"_q },
+			u"- https://t.me/+AbC\n- https://t.me/+abc\n- https://example.com/?a=A\n- https://example.com/?a=a"_q },
+	};
+	for (const auto &[parts, expected] : cases) {
+		auto texts = std::vector<TextWithEntities>();
+		for (const auto &part : parts) {
+			texts.push_back(TextWithEntities::Simple(part));
+		}
+		const auto actual = Api::SummarizeMergeCaptions(texts);
+		if (actual.text != expected) {
+			return u"got %1, expected %2"_q.arg(
+				Escaped(actual.text),
+				Escaped(expected));
+		}
+		const auto again = Api::SummarizeMergeCaptions({ actual, actual });
+		if (again != actual) {
+			return u"repeat changed %1 into %2"_q.arg(
+				Describe(actual),
+				Describe(again));
+		}
+	}
+	return {};
+}
+
+[[nodiscard]] QString CheckMergedLinks() {
+	const auto a = u"https://example.com/A"_q;
+	const auto b = u"https://example.com/a"_q;
+	const auto link = [&](const QString &url) {
+		return TextWithEntities{
+			u"  🔗 点击下载  "_q,
+			{ { EntityType::CustomUrl, 5, 4, url } },
+		};
+	};
+	const auto result = Api::SummarizeMergeCaptions({ link(a), link(b), link(a) });
+	const auto expected = TextWithEntities{
+		u"- 🔗\n点击下载\n点击下载"_q,
+		{
+			{ EntityType::CustomUrl, 5, 4, a },
+			{ EntityType::CustomUrl, 10, 4, b },
+		},
+	};
+	if (result != expected) {
+		return u"lost link or incorrect offset: %1"_q.arg(Describe(result));
+	}
+	const auto embedded = [&](const QString &url) {
+		return TextWithEntities{
+			u"请点击下载查看"_q,
+			{ { EntityType::CustomUrl, 1, 4, url } },
+		};
+	};
+	const auto both = Api::SummarizeMergeCaptions({ embedded(a), embedded(b) });
+	if (both.text != u"- 请点击下载查看\n- 请点击下载查看"_q
+		|| both.entities.size() != 2
+		|| both.entities[0].data() != a
+		|| both.entities[1].data() != b) {
+		return u"embedded link targets changed"_q;
+	}
+	const auto longText = TextWithEntities{
+		QString(4094, u'x') + u"链接文字👋"_q,
+		{ { EntityType::CustomUrl, 4094, 4, a } },
+	};
+	const auto chunks = Api::AlbumMerge::SplitText(longText);
+	if (chunks.size() != 2 || chunks[0].text.size() != 4094
+		|| TextWithEntities{ chunks[0] }.append(chunks[1]) != longText) {
+		return u"link split across messages"_q;
+	}
+	const auto whole = Api::AlbumMerge::SplitText({
+		u"- 点击下载"_q,
+		{ { EntityType::CustomUrl, 2, 4, a } },
+	}, 4);
+	if (whole.size() != 1 || whole[0].text != u"点击下载"_q
+		|| whole[0].entities.size() != 1
+		|| whole[0].entities[0].offset() != 0
+		|| whole[0].entities[0].data() != a) {
+		return u"long link left an empty bullet"_q;
+	}
+	const auto emoji = Api::AlbumMerge::SplitText(
+		TextWithEntities::Simple(u"abc👍🏽"_q),
+		5);
+	if (emoji.size() != 2 || emoji[1].text != u"👍🏽"_q) {
+		return u"emoji split across messages"_q;
+	}
+	return {};
+}
+
+[[nodiscard]] QString CheckMergedMedia() {
+	using namespace Api::AlbumMerge;
+	using Kind = Api::MergeAlbumKind;
+	const auto photo = [](
+			uint64 id,
+			QString text = QString(),
+			int source = -1) {
+		return Item{
+			.kind = Kind::PhotoVideo,
+			.photoId = id,
+			.source = source,
+			.text = TextWithEntities::Simple(text),
+		};
+	};
+	const auto video = Item{ .kind = Kind::PhotoVideo, .videoId = 1 };
+	const auto text = Item{ .text = TextWithEntities::Simple(u"文字"_q) };
+	const auto file = Item{ .kind = Kind::File, .videoId = 1 };
+	const auto music = Item{ .kind = Kind::Music, .videoId = 1 };
+	const auto mixed = Prepare({
+		photo(1, u"原图"_q), video, photo(1, u"高清"_q), video, photo(2),
+		photo(0), photo(0), file, file, music, music,
+	}, 10, 1024);
+	if (mixed.size() != 3
+		|| mixed[0].media != std::vector<int>{ 0, 1, 4, 5, 6 }
+		|| mixed[0].sources != std::vector<int>{ 0, 1, 2, 3, 4, 5, 6 }
+		|| mixed[0].caption.text != u"- 原图\n- 高清"_q
+		|| mixed[1].media.size() != 2
+		|| mixed[2].media.size() != 2) {
+		return u"media identity or source mapping mismatch"_q;
+	}
+	const auto single = Prepare({
+		photo(1, u"原图"_q), photo(1, u"原图"_q), photo(1, u"高清"_q),
+	}, 10, 4);
+	if (single.size() != 1 || single[0].media.size() != 1
+		|| single[0].sources.size() != 3 || !single[0].caption.empty()
+		|| single[0].overflow.size() != 1
+		|| single[0].overflow[0].text != u"- 原图\n- 高清"_q) {
+		return u"single item or caption overflow lost"_q;
+	}
+	auto input = std::vector<Item>();
+	for (auto i = 1; i <= 9; ++i) {
+		input.push_back(photo(i));
+	}
+	input.push_back(photo(1));
+	input.push_back(photo(10, u"拆分相册"_q, 10));
+	input.push_back(photo(11, {}, 10));
+	input.push_back(text);
+	input.push_back(photo(1, u"重复相册"_q, 13));
+	input.push_back(photo(11, {}, 13));
+	const auto split = Prepare(input, 10, 1024);
+	if (split.size() != 2 || split[0].media.size() != 10
+		|| split[0].media.back() != 10
+		|| split[1].media != std::vector<int>{ 11 }
+		|| split[0].caption.text != u"- 文字\n- 重复相册"_q
+		|| split[1].caption.text != u"- 拆分相册"_q
+		|| split[0].sources.size() + split[1].sources.size() != input.size()) {
+		return u"split album or nearest duplicate mapping mismatch"_q;
+	}
+	const auto adjacent = Prepare({
+		photo(1, u"前一组"_q), photo(2), photo(1, u"后一组"_q, 2),
+		photo(3, {}, 2), photo(4, {}, 2),
+	}, 2, 1024);
+	if (adjacent.size() != 2
+		|| adjacent[0].caption.text != u"- 前一组"_q
+		|| adjacent[1].caption.text != u"- 后一组"_q) {
+		return u"mixed duplicate album lost its caption"_q;
+	}
+	if (!Prepare({ text, Item() }, 10, 1024).empty()) {
+		return u"no media should produce no groups"_q;
+	}
+	return {};
+}
+
 [[nodiscard]] std::vector<Check> Checks() {
 	return {
+		{ "merge.captions", CheckMergedCaptions },
+		{ "merge.links", CheckMergedLinks },
+		{ "merge.media", CheckMergedMedia },
 		{ "entities.known-bare-domain", CheckKnownBareDomain },
 		{ "entities.cyrillic-domain", CheckCyrillicDomain },
 		{ "entities.unknown-bare-suffix", CheckUnknownBareSuffix },
