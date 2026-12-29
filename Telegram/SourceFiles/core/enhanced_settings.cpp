@@ -179,6 +179,11 @@ namespace EnhancedSettings {
 			return events;
 		}
 
+		rpl::event_stream<> &ChannelFeedEvents() {
+			static auto events = rpl::event_stream<>();
+			return events;
+		}
+
 		rpl::event_stream<bool> &RecentChatsButtonEvents() {
 			static auto events = rpl::event_stream<bool>();
 			return events;
@@ -305,6 +310,8 @@ namespace EnhancedSettings {
 			ensureString(qsl("shortcut_selected_quick_copy"), QString());
 			ensureString(qsl("shortcut_selected_merge_forward"), QString());
 			ensureString(qsl("shortcut_selected_merge_album"), QString());
+			ensureBool(u"channel_feed"_q, false);
+			ensureBool(u"channel_feed_categories"_q, false);
 			ensureBool(u"show_recent_chats_button"_q, true);
 			ensureInt(u"recent_chats_limit"_q, kRecentChatsLimitDefault);
 			ensureString(qsl("chat_switch_persistent_shortcut"), QString());
@@ -786,6 +793,35 @@ namespace EnhancedSettings {
 		}
 	}
 
+	bool ChannelFeedEnabled() {
+		return GetEnhancedBool(u"channel_feed"_q);
+	}
+
+	bool ChannelFeedCategoriesEnabled() {
+		return ChannelFeedEnabled()
+			&& GetEnhancedBool(u"channel_feed_categories"_q);
+	}
+
+	rpl::producer<> ChannelFeedChanges() {
+		return ChannelFeedEvents().events();
+	}
+
+	void SetChannelFeedEnabled(bool enabled) {
+		if (ChannelFeedEnabled() != enabled) {
+			SetEnhancedValue(u"channel_feed"_q, enabled);
+			Write();
+			ChannelFeedEvents().fire({});
+		}
+	}
+
+	void SetChannelFeedCategoriesEnabled(bool enabled) {
+		if (ChannelFeedEnabled() && ChannelFeedCategoriesEnabled() != enabled) {
+			SetEnhancedValue(u"channel_feed_categories"_q, enabled);
+			Write();
+			ChannelFeedEvents().fire({});
+		}
+	}
+
 	rpl::producer<bool> RecentChatsButtonChanges() {
 		return RecentChatsButtonEvents().events();
 	}
@@ -1208,6 +1244,8 @@ namespace EnhancedSettings {
 		settings.insert(qsl("shortcut_selected_quick_copy"), "");
 		settings.insert(qsl("shortcut_selected_merge_forward"), "");
 		settings.insert(qsl("shortcut_selected_merge_album"), "");
+		settings.insert(u"channel_feed"_q, false);
+		settings.insert(u"channel_feed_categories"_q, false);
 		settings.insert(u"show_recent_chats_button"_q, true);
 		settings.insert(u"recent_chats_limit"_q, kRecentChatsLimitDefault);
 		settings.insert(qsl("chat_switch_persistent_shortcut"), "");
@@ -1420,6 +1458,12 @@ namespace EnhancedSettings {
 			qsl("shortcut_selected_merge_album"),
 			GetEnhancedString("shortcut_selected_merge_album"));
 		settings.insert(u"recent_chats_limit"_q, RecentChatsLimit());
+		settings.insert(
+			u"channel_feed"_q,
+			GetEnhancedBool("channel_feed"));
+		settings.insert(
+			u"channel_feed_categories"_q,
+			GetEnhancedBool("channel_feed_categories"));
 		settings.insert(
 			u"show_recent_chats_button"_q,
 			GetEnhancedBool("show_recent_chats_button"));
@@ -1672,6 +1716,7 @@ namespace EnhancedSettings {
 			NotifyMediaNavigationDiagnosticLogsChanged(navigationLogs);
 		}
 		MessageFolding::Reload();
+		ChannelFeedEvents().fire({});
 		RecentChatsButtonEvents().fire_copy(
 			GetEnhancedBool("show_recent_chats_button"));
 		if (hideMainWindowTitleBarBefore != HideMainWindowTitleBarEnabled()) {

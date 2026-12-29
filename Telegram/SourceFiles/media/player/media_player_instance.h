@@ -58,6 +58,7 @@ struct TrackState;
 struct PlaylistContext {
 	MsgId topicRootId = 0;
 	PeerId monoforumPeerId = 0;
+	bool keepUnread = false;
 };
 
 void start(not_null<Audio::Instance*> instance);
@@ -121,7 +122,7 @@ public:
 	[[nodiscard]] PlaylistContext playlistContext(
 		AudioMsgId::Type type) const {
 		if (const auto data = getData(type)) {
-			return { data->topicRootId, data->monoforumPeerId };
+			return { data->topicRootId, data->monoforumPeerId, data->keepUnread };
 		}
 		return {};
 	}
@@ -220,6 +221,7 @@ private:
 		History *history = nullptr;
 		MsgId topicRootId = 0;
 		PeerId monoforumPeerId = 0;
+		bool keepUnread = false;
 		History *migrated = nullptr;
 		Main::Session *session = nullptr;
 		bool isPlaying = false;
@@ -330,6 +332,7 @@ private:
 		return nullptr;
 	}
 
+	void replayCurrent(not_null<Data*> data);
 	HistoryItem *roundVideoItem() const;
 	void requestRoundVideoResize() const;
 	void requestRoundVideoRepaint() const;

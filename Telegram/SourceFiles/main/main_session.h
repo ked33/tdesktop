@@ -15,6 +15,7 @@ class ApiWrap;
 
 namespace Api {
 class Updates;
+class ChannelFeedSettings;
 class SendProgressManager;
 } // namespace Api
 
@@ -271,6 +272,7 @@ public:
 	[[nodiscard]] MTP::DcId mainDcId() const;
 	[[nodiscard]] MTP::Instance &mtp() const;
 	[[nodiscard]] const MTP::ConfigFields &serverConfig() const;
+	[[nodiscard]] std::shared_ptr<Api::ChannelFeedSettings> channelFeedSettings();
 	[[nodiscard]] ApiWrap &api() {
 		return *_api;
 	}
@@ -327,6 +329,7 @@ private:
 
 	const std::unique_ptr<SessionSettings> _settings;
 	const std::unique_ptr<Data::Changes> _changes;
+	std::weak_ptr<Api::ChannelFeedSettings> _channelFeedSettings;
 	const std::unique_ptr<ApiWrap> _api;
 	const std::unique_ptr<Api::Updates> _updates;
 	const std::unique_ptr<Api::SendProgressManager> _sendProgressManager;

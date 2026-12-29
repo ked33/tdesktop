@@ -52,13 +52,15 @@ public:
 		HistoryItem *item,
 		MsgId topicRootId,
 		PeerId monoforumPeerId,
-		bool showDrawButton = false)
+		bool showDrawButton = false,
+		bool keepUnread = false)
 	: _controller(controller)
 	, _photo(photo)
 	, _item(item)
 	, _topicRootId(topicRootId)
 	, _monoforumPeerId(monoforumPeerId)
-	, _showDrawButton(showDrawButton) {
+	, _showDrawButton(showDrawButton)
+	, _keepUnread(keepUnread) {
 	}
 	OpenRequest(
 		Window::SessionController *controller,
@@ -83,7 +85,8 @@ public:
 		bool continueStreaming = false,
 		std::optional<crl::time> startTime = std::nullopt,
 		bool showDrawButton = false,
-		bool seekToStartTime = false)
+		bool seekToStartTime = false,
+		bool keepUnread = false)
 	: _controller(controller)
 	, _document(document)
 	, _item(item)
@@ -92,7 +95,8 @@ public:
 	, _continueStreaming(continueStreaming)
 	, _startTime(startTime)
 	, _showDrawButton(showDrawButton)
-	, _seekToStartTime(seekToStartTime) {
+	, _seekToStartTime(seekToStartTime)
+	, _keepUnread(keepUnread) {
 	}
 	OpenRequest(
 		Window::SessionController *controller,
@@ -190,6 +194,9 @@ public:
 	[[nodiscard]] bool showDrawButton() const {
 		return _showDrawButton;
 	}
+	[[nodiscard]] bool keepUnread() const {
+		return _keepUnread;
+	}
 	[[nodiscard]] bool seekToStartTime() const {
 		return _seekToStartTime;
 	}
@@ -218,6 +225,7 @@ private:
 	std::optional<crl::time> _startTime = std::nullopt;
 	bool _showDrawButton = false;
 	bool _seekToStartTime = false;
+	bool _keepUnread = false;
 	Data::FileOrigin _fileOrigin;
 	std::shared_ptr<const BotPreviewGallery> _gallery;
 	int _galleryIndex = 0;

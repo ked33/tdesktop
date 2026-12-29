@@ -138,6 +138,10 @@ auto EmptyMessageDraftSources()
 	return cWorkingDir() + u"tdata/"_q;
 }
 
+[[nodiscard]] QString ChannelFeedFile(bool categories) {
+	return categories ? u"channel_feed_tabs"_q : u"channel_feed"_q;
+}
+
 [[nodiscard]] QString ComputeDatabasePath(const QString &dataName) {
 	return BaseGlobalPath()
 		+ "user_" + dataName
@@ -290,6 +294,12 @@ base::flat_set<QString> Account::collectGoodNames() const {
 		"maps",
 		"configs",
 	};
+	for (const auto categories : { false, true }) {
+		const auto name = ChannelFeedFile(categories);
+		for (const auto suffix : { '0', '1', 's' }) {
+			result.emplace(name + QChar(suffix));
+		}
+	}
 	const auto push = [&](FileKey key) {
 		if (!key) {
 			return;
@@ -3838,6 +3848,23 @@ void Account::writeRoundPlaceholder(const QImage &placeholder) {
 	EncryptedDescriptor data(size);
 	data.stream << bytes;
 	FileWriteDescriptor file(_roundPlaceholderKey, _basePath);
+	file.writeEncrypted(data, _localKey);
+}
+
+QByteArray Account::readChannelFeed(bool categories) const {
+	auto file = FileReadDescriptor();
+	if (!ReadEncryptedFile(file, ChannelFeedFile(categories), _basePath, _localKey)) {
+		return {};
+	}
+	auto bytes = QByteArray();
+	file.stream >> bytes;
+	return (file.stream.status() == QDataStream::Ok) ? bytes : QByteArray();
+}
+
+void Account::writeChannelFeed(bool categories, const QByteArray &bytes) {
+	auto data = EncryptedDescriptor(Serialize::bytearraySize(bytes));
+	data.stream << bytes;
+	auto file = FileWriteDescriptor(ChannelFeedFile(categories), _basePath);
 	file.writeEncrypted(data, _localKey);
 }
 

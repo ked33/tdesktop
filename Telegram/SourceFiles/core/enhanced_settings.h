@@ -117,6 +117,11 @@ namespace EnhancedSettings {
 	[[nodiscard]] int TrayIdleMemoryMinutes();
 	[[nodiscard]] rpl::producer<int> TrayIdleMemoryMinutesChanges();
 	void SetTrayIdleMemoryMinutes(int value);
+	[[nodiscard]] bool ChannelFeedEnabled();
+	[[nodiscard]] bool ChannelFeedCategoriesEnabled();
+	[[nodiscard]] rpl::producer<> ChannelFeedChanges();
+	void SetChannelFeedEnabled(bool enabled);
+	void SetChannelFeedCategoriesEnabled(bool enabled);
 	[[nodiscard]] rpl::producer<bool> RecentChatsButtonChanges();
 	void SetRecentChatsButtonShown(bool shown);
 	[[nodiscard]] int RecentChatsLimit();

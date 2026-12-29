@@ -4350,6 +4350,8 @@ void Message::unloadHeavyPart() {
 bool Message::hasFromPhoto() const {
 	if (isHidden()) {
 		return false;
+	} else if (delegate()->elementChannelFeed()) {
+		return true;
 	}
 	switch (context()) {
 	case Context::AdminLog:
@@ -6420,6 +6422,9 @@ bool Message::allowTextSelectionByHandler(
 }
 
 bool Message::hasFromName() const {
+	if (delegate()->elementChannelFeed()) {
+		return true;
+	}
 	switch (context()) {
 	case Context::AdminLog:
 	case Context::WelcomeMessages:
@@ -6479,7 +6484,7 @@ bool Message::displayForwardedFrom() const {
 }
 
 bool Message::hasOutLayout() const {
-	if (context() == Context::WelcomeMessages) {
+	if (context() == Context::WelcomeMessages || delegate()->elementChannelFeed()) {
 		return false;
 	}
 	const auto item = data();
@@ -7391,7 +7396,10 @@ int Message::resizeContentGetHeight(int newWidth) {
 		}
 	}
 	accumulate_min(contentWidth, maxWidth());
-	_bubbleWidthLimit = (UnlimitedMessageWidth.value() && !mediaDisplayed)
+	const auto wide = delegate()->elementChannelFeed()
+		? (delegate()->elementChatMode() == ElementChatMode::Wide)
+		: UnlimitedMessageWidth.value();
+	_bubbleWidthLimit = (wide && !mediaDisplayed)
 		? 0x3FFFFFF
 		: std::max({
 			st::msgMaxWidth,

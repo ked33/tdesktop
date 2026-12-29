@@ -3779,7 +3779,8 @@ void SessionController::openPhoto(
 		item,
 		message.topicRootId,
 		message.monoforumPeerId,
-		message.showDrawButton));
+		message.showDrawButton,
+		message.keepUnread));
 }
 
 void SessionController::openPhoto(
@@ -3859,7 +3860,8 @@ void SessionController::openDocument(
 			false,
 			usedTimestamp,
 			message.showDrawButton,
-			videoTimestampOverride.has_value()));
+			videoTimestampOverride.has_value(),
+			message.keepUnread));
 		return;
 	}
 	Data::ResolveDocument(
@@ -3869,7 +3871,8 @@ void SessionController::openDocument(
 		message.topicRootId,
 		message.monoforumPeerId,
 		message.showDrawButton,
-		std::move(opened));
+		std::move(opened),
+		message.keepUnread);
 }
 
 bool SessionController::openSharedStory(HistoryItem *item) {

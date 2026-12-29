@@ -7,7 +7,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "window/window_main_menu.h"
 
+#include "api/api_channel_feed_settings.h"
 #include "api/api_news_feed.h"
+#include "dialogs/dialogs_channel_feed.h"
 #include "apiwrap.h"
 #include "base/event_filter.h"
 #include "base/qt_signal_producer.h"
@@ -796,6 +798,40 @@ void MainMenu::setupMenu() {
 					showNews(Qt::ControlModifier);
 				},
 				&st::menuIconNewWindow);
+		});
+
+		const auto feed = _menu->add(
+			object_ptr<Ui::SlideWrap<Ui::SettingsButton>>(
+				_menu,
+				CreateButtonWithIcon(
+					_menu,
+					tr::lng_channel_feed(),
+					st::mainMenuButton,
+					{ &st::menuIconChannel })));
+		const auto enabled = [] {
+			return rpl::single(rpl::empty)
+				| rpl::then(EnhancedSettings::ChannelFeedChanges())
+				| rpl::map([] { return EnhancedSettings::ChannelFeedEnabled(); })
+				| rpl::distinct_until_changed();
+		};
+		feed->toggleOn(enabled());
+		feed->finishAnimating();
+		Badge::AddUnread(feed->entity(), enabled() | rpl::map([=](
+				bool on) -> rpl::producer<int> {
+			if (!on) {
+				return rpl::single(0);
+			}
+			const auto settings = session->channelFeedSettings();
+			return settings->badge() | rpl::map([settings](int count) {
+				return count;
+			});
+		}) | rpl::flatten_latest() | rpl::map([](int count) {
+			return Badge::UnreadBadge{ count, true };
+		}));
+		feed->entity()->setClickedCallback([=] {
+			controller->window().hideSettingsAndLayer();
+			ChannelFeedUi::Show(controller);
+			controller->removeLayerBlackout();
 		});
 	} else {
 		addAction(

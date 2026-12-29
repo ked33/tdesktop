@@ -1327,7 +1327,7 @@ not_null<History*> Element::history() const {
 }
 
 PeerData *Element::displayFrom() const {
-	return (_context == Context::WelcomeMessages)
+	return (_context == Context::WelcomeMessages || delegate()->elementChannelFeed())
 		? _data->history()->peer.get()
 		: _data->displayFrom();
 }

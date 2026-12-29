@@ -922,6 +922,44 @@ namespace Settings {
 			AddSubsectionTitle(container, tr::lng_enhanced_group_shortcuts()),
 			u"enhanced/section_shortcuts"_q);
 
+		const auto feedValue = [](bool categories) {
+			return rpl::single(rpl::empty)
+				| rpl::then(EnhancedSettings::ChannelFeedChanges())
+				| rpl::map([=] {
+					return categories
+						? GetEnhancedBool(u"channel_feed_categories"_q)
+						: EnhancedSettings::ChannelFeedEnabled();
+				}) | rpl::distinct_until_changed();
+		};
+		trackSearch(
+			AddButtonWithIcon(
+				container,
+				tr::lng_channel_feed(),
+				st::settingsButtonNoIcon),
+			u"enhanced/channel_feed"_q
+		)->toggleOn(feedValue(false))->toggledChanges(
+		) | rpl::on_next([](bool enabled) {
+			EnhancedSettings::SetChannelFeedEnabled(enabled);
+		}, container->lifetime());
+		const auto categories = trackSearch(
+			AddButtonWithIcon(
+				container,
+				tr::lng_channel_feed_categories(),
+				st::settingsButtonNoIcon),
+			u"enhanced/channel_feed_categories"_q);
+		categories->toggleOn(feedValue(true))->toggledChanges(
+		) | rpl::on_next([](bool enabled) {
+			EnhancedSettings::SetChannelFeedCategoriesEnabled(enabled);
+		}, container->lifetime());
+		feedValue(false) | rpl::on_next([=](bool enabled) {
+			categories->setDisabled(!enabled);
+			categories->setToggleLocked(!enabled);
+			categories->setColorOverride(enabled
+				? std::nullopt
+				: std::optional(st::windowSubTextFg->c));
+		}, categories->lifetime());
+		AddDividerText(container, tr::lng_channel_feed_about());
+
 		trackSearch(
 			AddButtonWithIcon(
 				container,
@@ -2412,6 +2450,14 @@ namespace Settings {
 			"estimate_registration_date",
 			tr::lng_settings_estimate_registration_date(tr::now),
 			{ tr::lng_settings_estimate_registration_date_about(tr::now) });
+		addBool(
+			"channel_feed",
+			tr::lng_channel_feed(tr::now),
+			{ tr::lng_channel_feed_about(tr::now) });
+		addBool(
+			"channel_feed_categories",
+			tr::lng_channel_feed_categories(tr::now));
+
 		addBool(
 			"show_recent_chats_button",
 			tr::lng_settings_show_recent_chats_button(tr::now));

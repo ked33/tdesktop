@@ -621,6 +621,7 @@ public:
 		MsgId topicRootId;
 		PeerId monoforumPeerId;
 		bool showDrawButton = false;
+		bool keepUnread = false;
 	};
 	void openPhoto(
 		not_null<PhotoData*> photo,

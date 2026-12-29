@@ -153,6 +153,7 @@ struct SelectionSummary {
 class ListDelegate {
 public:
 	virtual Context listContext() = 0;
+	virtual bool listChannelFeed() { return false; }
 	virtual bool listScrollTo(int top, bool syntetic = true) = 0;
 	virtual void listCancelRequest() = 0;
 	virtual void listDeleteRequest() = 0;
@@ -571,6 +572,7 @@ public:
 
 	// ElementDelegate interface.
 	Context elementContext() override;
+	bool elementChannelFeed() override { return _delegate->listChannelFeed(); }
 	bool elementUnderCursor(not_null<const Element*> view) override;
 	SelectionModeResult elementInSelectionMode(const Element *view) override;
 	bool elementIntersectsRange(

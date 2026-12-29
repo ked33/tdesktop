@@ -264,7 +264,8 @@ void ResolveDocument(
 		MsgId topicRootId,
 		PeerId monoforumPeerId,
 		bool showDrawButton,
-		Fn<void()> opened) {
+		Fn<void()> opened,
+		bool keepUnread) {
 	if (document->isNull()) {
 		return;
 	}
@@ -275,7 +276,7 @@ void ResolveDocument(
 			controller->openDocument(
 				document,
 				true,
-				{ msgId, topicRootId, monoforumPeerId, showDrawButton });
+				{ msgId, topicRootId, monoforumPeerId, showDrawButton, keepUnread });
 		}
 	};
 
@@ -295,8 +296,10 @@ void ResolveDocument(
 				::Media::Player::PlaylistContext{
 					topicRootId,
 					monoforumPeerId,
+					keepUnread,
 				});
 			if (controller
+				&& !keepUnread
 				&& item
 				&& item->media()
 				&& item->media()->ttlSeconds()) {

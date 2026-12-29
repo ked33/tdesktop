@@ -610,10 +610,7 @@ bool Instance::moveInItem(not_null<Data*> data, int delta, bool autonext) {
 	if (autonext) {
 		_switchToNext.fire({ data->current, audioId.contextId() });
 	}
-	play(audioId, PlaylistContext{
-		data->topicRootId,
-		data->monoforumPeerId,
-	});
+	play(audioId, playlistContext(data->type));
 	return true;
 }
 
@@ -648,10 +645,7 @@ bool Instance::moveInPlaylist(
 					|| document->isVideoMessage()) {
 					play(
 						AudioMsgId(document, item->fullId()),
-						PlaylistContext{
-							data->topicRootId,
-							data->monoforumPeerId,
-						});
+						playlistContext(data->type));
 				}
 				return true;
 			}
@@ -901,10 +895,18 @@ not_null<Instance*> instance() {
 	return SingleInstance;
 }
 
+void Instance::replayCurrent(not_null<Data*> data) {
+	if (data->keepUnread) {
+		play(data->current, playlistContext(data->type));
+	} else {
+		play(data->current);
+	}
+}
+
 void Instance::play(AudioMsgId::Type type) {
 	if (const auto data = getData(type)) {
 		if (!data->streamed || IsStopped(getState(type).state)) {
-			play(data->current);
+			replayCurrent(data);
 		} else {
 			if (data->streamed->instance.active()) {
 				data->streamed->instance.resume();
@@ -923,6 +925,10 @@ void Instance::play(
 	if (!document) {
 		return;
 	}
+	const auto keepUnread = context && context->keepUnread;
+	if (const auto data = getData(audioId.type())) {
+		data->keepUnread = keepUnread;
+	}
 	_pendingContext = context;
 	_pendingContextFor = audioId;
 	if (document->isAudioFile()
@@ -939,8 +945,8 @@ void Instance::play(
 		}
 		playStreamed(audioId, std::move(shared));
 	}
-	if (document->isVoiceMessage()
-		|| (document->isVideoMessage() && !IsViewOnceRound(audioId))) {
+	if (!keepUnread && (document->isVoiceMessage()
+		|| (document->isVideoMessage() && !IsViewOnceRound(audioId)))) {
 		document->owner().markMediaRead(document);
 	}
 	_playerStartedPlay.fire_copy({audioId.type()});
@@ -952,6 +958,9 @@ void Instance::playPause(
 	const auto now = current(audioId.type());
 	if (now.audio() == audioId.audio()
 		&& now.contextId() == audioId.contextId()) {
+		if (const auto data = getData(audioId.type())) {
+			data->keepUnread = context && context->keepUnread;
+		}
 		playPause(audioId.type());
 	} else {
 		play(audioId, context);
@@ -1193,7 +1202,7 @@ void Instance::setupShuffleData(not_null<Data*> data) {
 void Instance::playPause(AudioMsgId::Type type) {
 	if (const auto data = getData(type)) {
 		if (!data->streamed) {
-			play(data->current);
+			replayCurrent(data);
 		} else {
 			auto &streamed = data->streamed->instance;
 			if (!streamed.active()) {
@@ -1507,7 +1516,7 @@ void Instance::emitUpdate(AudioMsgId::Type type, CheckCallback check) {
 		_updatedNotifier.fire_copy({state});
 		if (data->isPlaying && state.state == State::StoppedAtEnd) {
 			if (repeat(data) == RepeatMode::One) {
-				play(data->current);
+				replayCurrent(data);
 			} else if (OptionDisableAutoplayNext.value()) {
 				finished = true;
 			} else if (!moveInPlaylist(data, 1, true)) {
@@ -1587,7 +1596,7 @@ void Instance::handleStreamingUpdate(
 	}, [&](PreloadedVideo) {
 		//emitUpdate(data->type, [](AudioMsgId) { return true; });
 	}, [&](UpdateVideo) {
-		if (IsViewOnceRound(data->streamed->id)) {
+		if (!data->keepUnread && IsViewOnceRound(data->streamed->id)) {
 			const auto document = data->streamed->id.audio();
 			document->owner().markMediaRead(document);
 		}

@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_peer_colors.h"
 #include "api/api_updates.h"
 #include "api/api_user_privacy.h"
+#include "api/api_channel_feed_settings.h"
 #include "apiwrap.h"
 #include "base/unixtime.h"
 #include "calls/calls_instance.h"
@@ -347,6 +348,15 @@ Session::~Session() {
 
 Account &Session::account() const {
 	return *_account;
+}
+
+std::shared_ptr<Api::ChannelFeedSettings> Session::channelFeedSettings() {
+	auto result = _channelFeedSettings.lock();
+	if (!result) {
+		result = std::make_shared<Api::ChannelFeedSettings>(this);
+		_channelFeedSettings = result;
+	}
+	return result;
 }
 
 Storage::Account &Session::local() const {

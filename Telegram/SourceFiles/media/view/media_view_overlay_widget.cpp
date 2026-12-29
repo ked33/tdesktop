@@ -1494,7 +1494,7 @@ void OverlayWidget::updateTtlBadgePosition() {
 
 void OverlayWidget::markTimedMediaRead() {
 	const auto item = _message;
-	if (!item || !item->isTtlCoveredMedia()) {
+	if (_keepUnread || !item || !item->isTtlCoveredMedia()) {
 		return;
 	} else if (item->isIncomingUnreadMedia()) {
 		item->history()->session().api().markContentsRead(item);
@@ -4044,7 +4044,9 @@ void OverlayWidget::handleDocumentClick() {
 			_message,
 			_topicRootId,
 			_monoforumPeerId,
-			_drawButtonEnabled);
+			_drawButtonEnabled,
+			nullptr,
+			_keepUnread);
 		if (_document && _document->loading() && !_radial.animating()) {
 			_radial.start(_documentMedia->progress());
 		}
@@ -5273,6 +5275,7 @@ void OverlayWidget::show(OpenRequest request) {
 	const auto contextTopicRootId = request.topicRootId();
 	const auto contextMonoforumPeerId = request.monoforumPeerId();
 	_drawButtonEnabled = request.showDrawButton();
+	_keepUnread = request.keepUnread();
 	const auto resetAdjustments = !request.continueStreaming() && !_reShow;
 	if (resetAdjustments && !request.startTime()) {
 		if (_message && (_message == contextItem)) {

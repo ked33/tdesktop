@@ -780,6 +780,7 @@ private:
 	bool _shareVisible = false;
 	bool _rotateVisible = false;
 	bool _drawButtonEnabled = true;
+	bool _keepUnread = false;
 	Data::FileOrigin _openFileOrigin;
 	std::shared_ptr<const BotPreviewGallery> _gallery;
 	bool _drawVisible = false;

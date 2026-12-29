@@ -243,6 +243,9 @@ public:
 	[[nodiscard]] QImage readRoundPlaceholder();
 	void writeRoundPlaceholder(const QImage &placeholder);
 
+	[[nodiscard]] QByteArray readChannelFeed(bool categories) const;
+	void writeChannelFeed(bool categories, const QByteArray &bytes);
+
 	[[nodiscard]] QByteArray readInlineBotsDownloads();
 	void writeInlineBotsDownloads(const QByteArray &bytes);
 

@@ -4121,6 +4121,7 @@ void ListWidget::paintEvent(QPaintEvent *e) {
 	auto readContents = base::flat_set<not_null<HistoryItem*>>();
 	auto startEffects = base::flat_set<not_null<const Element*>>();
 	auto startInteractions = base::flat_set<not_null<const Element*>>();
+	const auto channelFeed = _delegate->listChannelFeed();
 	const auto markingAsViewed = markingMessagesRead();
 	const auto markingContentRead = markingContentsRead();
 	const auto interactionsWindow = controllerOrNull();
@@ -4276,6 +4277,7 @@ void ListWidget::paintEvent(QPaintEvent *e) {
 				: (_visibleBottom > top && _visibleTop < top + height);
 		};
 		const auto markShown = (_context != Context::ChatPreview)
+			&& !channelFeed
 			&& (isSponsored
 				? view->markSponsoredViewed(
 					_visibleBottom - top, _visibleTop - top)
@@ -4322,9 +4324,11 @@ void ListWidget::paintEvent(QPaintEvent *e) {
 				readContents.insert(item);
 			}
 		}
-		session->data().reactions().poll(item, context.now);
-		if (item->hasUnpaidContent()) {
-			session->api().views().pollExtendedMedia(item);
+		if (!channelFeed) {
+			session->data().reactions().poll(item, context.now);
+			if (item->hasUnpaidContent()) {
+				session->api().views().pollExtendedMedia(item);
+			}
 		}
 		if (_reactionsManager) {
 			_reactionsManager->recordCurrentReactionEffect(

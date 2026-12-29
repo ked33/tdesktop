@@ -72,6 +72,31 @@ set_target_properties(test_hashtag_suggestions PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
 )
 
+add_executable(test_channel_feed EXCLUDE_FROM_ALL)
+init_target(test_channel_feed "(tests)")
+add_dependencies(test_channel_feed td_scheme_scheme)
+target_include_directories(test_channel_feed PRIVATE ${src_loc} ${CMAKE_CURRENT_BINARY_DIR}/gen)
+target_precompile_headers(test_channel_feed PRIVATE
+    <QtGui/QImage>
+    <map>
+    <optional>
+    <variant>
+    <scheme.h>
+)
+target_sources(test_channel_feed PRIVATE
+    ${src_loc}/api/api_channel_feed_model.cpp
+    ${src_loc}/test/test_channel_feed.cpp
+)
+target_link_libraries(test_channel_feed PRIVATE
+    desktop-app::lib_tl
+    desktop-app::lib_ui
+    desktop-app::external_qt
+    desktop-app::external_qt_static_plugins
+)
+set_target_properties(test_channel_feed PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
+)
+
 if (WIN32)
     include(cmake/generate_midl.cmake)
     generate_midl(Telegram ${src_loc}
@@ -230,6 +255,12 @@ PRIVATE
     api/api_messages_search.h
     api/api_messages_search_merged.cpp
     api/api_messages_search_merged.h
+    api/api_channel_feed.cpp
+    api/api_channel_feed.h
+    api/api_channel_feed_model.cpp
+    api/api_channel_feed_model.h
+    api/api_channel_feed_settings.cpp
+    api/api_channel_feed_settings.h
     api/api_news_feed.cpp
     api/api_news_feed.h
     api/api_news_hidden_channels.cpp
@@ -1080,6 +1111,9 @@ PRIVATE
     dialogs/dialogs_news_list.h
     dialogs/dialogs_news_section.cpp
     dialogs/dialogs_news_section.h
+    dialogs/dialogs_channel_feed.cpp
+    dialogs/dialogs_channel_feed.h
+    dialogs/dialogs_channel_feed_settings.cpp
     dialogs/dialogs_news_sources.cpp
     dialogs/dialogs_news_translate.cpp
     dialogs/dialogs_news_translate.h

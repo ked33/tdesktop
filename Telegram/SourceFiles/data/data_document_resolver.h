@@ -72,6 +72,7 @@ void ResolveDocument(
 	MsgId topicRootId,
 	PeerId monoforumPeerId,
 	bool showDrawButton,
-	Fn<void()> opened = nullptr);
+	Fn<void()> opened = nullptr,
+	bool keepUnread = false);
 
 } // namespace Data
