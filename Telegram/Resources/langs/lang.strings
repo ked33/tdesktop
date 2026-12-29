@@ -5242,6 +5242,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_new_contact_not_contact" = "Not a contact";
 "lng_new_contact_phone_number" = "Phone number";
 "lng_new_contact_registration" = "Registration";
+"lng_info_registration_date_approx" = "Around {date}";
 "lng_new_contact_common_groups" = "Common groups";
 "lng_new_contact_groups#one" = "{count} group {emoji} {arrow}";
 "lng_new_contact_groups#other" = "{count} groups {emoji} {arrow}";
@@ -9778,6 +9779,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_settings_download_limit_toast_mode_about" = "Fixed mode closes after 4 seconds. Countdown mode updates every second until the current wait ends. Concurrent downloads show the longest wait; another server limit starts a new countdown. Without a server wait time, the popup lasts 4 seconds. Reaching zero allows a retry, but does not guarantee recovery. Background profile photos show at most one 4-second popup per retry cycle.";
 "lng_settings_download_limit_toasts_about" = "Show server limit popups for image, video and other downloads, including playback in the built-in player and MPV. Turning this off hides these popups without changing server waits, retries or debug log settings. Takes effect immediately.";
 "lng_settings_show_message_id" = "Show message ID";
+"lng_settings_poll_results_before_voting" = "Show poll results before voting";
+"lng_settings_poll_results_before_voting_about" = "Show poll option results before you vote. Polls that hide results until they close remain hidden.";
+"lng_settings_filter_zalgo" = "Filter Zalgo text";
+"lng_settings_filter_zalgo_about" = "Remove excessive combining marks and text direction controls from names and messages.";
+"lng_settings_estimate_registration_date" = "Show estimated registration date";
+"lng_settings_estimate_registration_date_about" = "Use the server's exact registration month when available. Otherwise estimate it from the user ID and show it in the profile.";
 "lng_settings_label_channel_user" = "Label channel-as-sender messages";
 "lng_settings_message_media_size" = "Emoji and sticker size";
 "lng_settings_message_media_size_placeholder" = "Size in pixels";

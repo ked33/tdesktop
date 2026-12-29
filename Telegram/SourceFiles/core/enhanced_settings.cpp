@@ -1263,6 +1263,9 @@ namespace EnhancedSettings {
 			qsl("net_download_speed_boost_profiles"),
 			GetEnhancedString("net_download_speed_boost_profiles"));
 		settings.insert(qsl("show_messages_id"), GetEnhancedBool("show_messages_id"));
+		settings.insert(qsl("filter_zalgo"), GetEnhancedBool("filter_zalgo"));
+		settings.insert(qsl("poll_results_before_voting"), GetEnhancedBool("poll_results_before_voting"));
+		settings.insert(qsl("estimate_registration_date"), GetEnhancedBool("estimate_registration_date"));
 		settings.insert(qsl("show_repeater_option"), GetEnhancedBool("show_repeater_option"));
 		settings.insert(qsl("show_emoji_button_as_text"), GetEnhancedBool("show_emoji_button_as_text"));
 		settings.insert(qsl("always_delete_for"), GetEnhancedInt("always_delete_for"));

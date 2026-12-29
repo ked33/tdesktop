@@ -47,6 +47,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_tag.h"
 #include "main/main_app_config.h"
 #include "main/main_session.h"
+#include "settings.h"
 #include "poll/poll_link_thumbnail.h"
 #include "poll/poll_media_upload.h"
 #include "ui/chat/chat_style.h"
@@ -1979,7 +1980,7 @@ void Poll::Options::draw(
 			animation->percent.update(progress, anim::linear);
 			animation->filling.update(
 				progress,
-				_owner->showVotes()
+				_owner->paintVotes()
 					? anim::easeOutCirc
 					: anim::linear);
 			animation->opacity.update(progress, anim::linear);
@@ -2275,6 +2276,14 @@ bool Poll::showVotes() const {
 		|| voteRestricted();
 }
 
+bool Poll::paintVotes() const {
+	if (showVotes()) {
+		return true;
+	}
+	return GetEnhancedBool("poll_results_before_voting")
+		&& !(_flags & PollData::Flag::HideResultsUntilClose);
+}
+
 PollData::VoteRestriction Poll::knownVoteRestriction() const {
 	const auto fromServer = _poll->voteRestriction();
 	if (fromServer != PollData::VoteRestriction::None) {
@@ -2472,10 +2481,10 @@ auto Poll::Options::countAnswerGeometry(
 	const auto textHeight = answer.text.countHeight(textWidth);
 	const auto multiline = (textHeight
 		> st::historyPollPercentFont->height);
-	const auto votesExtra = _owner->showVotes()
+	const auto votesExtra = _owner->paintVotes()
 		? countVotesExtraHeight(answer, textWidth)
 		: 0;
-	const auto fillingWithChoice = (_owner->showVotes()
+	const auto fillingWithChoice = (_owner->paintVotes()
 		&& (media || multiline || votesExtra))
 		? (std::max(textHeight, st::historyPollPercentFont->height)
 			+ votesExtra
@@ -2505,7 +2514,7 @@ auto Poll::Options::countAnswerGeometry(
 		.height = height,
 		.textTop = textTop,
 		.mediaTop = mediaTop,
-		.fillingOverflow = _owner->showVotes()
+		.fillingOverflow = _owner->paintVotes()
 			? std::max(0, fillingBottom - height)
 			: 0,
 	};
@@ -3377,7 +3386,7 @@ void Poll::Options::updateAnswerVotesFromOriginal(
 		int percent,
 		int maxVotes,
 		bool showPercent) {
-	if (!_owner->showVotes() || !showPercent) {
+	if (!_owner->paintVotes() || !showPercent) {
 		answer.votesPercent = 0;
 		answer.votesPercentString.clear();
 		answer.votesPercentWidth = 0;
@@ -3391,7 +3400,7 @@ void Poll::Options::updateAnswerVotesFromOriginal(
 	answer.chosen = original.chosen;
 	answer.votes = original.votes;
 	answer.filling = percent / 100.;
-	if (_owner->showVotes() && answer.votes) {
+	if (_owner->paintVotes() && answer.votes) {
 		answer.votesCountString = Lang::FormatCountDecimal(answer.votes);
 		answer.votesCountWidth = st::normalFont->width(
 			answer.votesCountString);
@@ -3892,7 +3901,7 @@ void Poll::Options::paintAnswer(
 				context);
 			p.setOpacity(1.);
 		}
-	} else if (!_owner->showVotes()) {
+	} else if (!_owner->paintVotes()) {
 		paintRadio(p, answer, left, top, textPadding, context);
 	} else {
 		paintPercent(
@@ -4265,7 +4274,7 @@ void Poll::Options::saveStateInAnimation() const {
 	if (_answersAnimation) {
 		return;
 	}
-	const auto show = _owner->showVotes();
+	const auto show = _owner->paintVotes();
 	_answersAnimation = std::make_unique<AnswersAnimation>();
 	_answersAnimation->data.reserve(_answers.size());
 	const auto convert = [&](const Answer &answer) {
@@ -4288,7 +4297,7 @@ bool Poll::Options::checkAnimationStart() const {
 		// Skip initial changes.
 		return false;
 	}
-	const auto result = _owner->showVotes()
+	const auto result = _owner->paintVotes()
 		!= (_owner->_poll->voted() || _owner->_poll->closed())
 		|| answerVotesChanged();
 	if (result) {
@@ -4302,7 +4311,7 @@ void Poll::Options::startAnswersAnimation() const {
 		return;
 	}
 
-	const auto show = _owner->showVotes();
+	const auto show = _owner->paintVotes();
 	auto &&both = ranges::views::zip(_answers, _answersAnimation->data);
 	for (auto &&[answer, data] : both) {
 		data.percent.start(show ? float64(answer.votesPercent) : 0.);

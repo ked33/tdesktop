@@ -78,6 +78,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "menu/menu_mute.h"
 #include "settings/settings_common.h"
+#include "settings.h"
 #include "support/support_helper.h"
 #include "ui/boxes/peer_qr_box.h"
 #include "ui/boxes/report_box_graphics.h"
@@ -118,12 +119,161 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_settings.h" // settingsButtonRightSkip.
 #include "styles/style_window.h" // mainMenuToggleFourStrokes.
 
+#include <QtCore/QDate>
+
+#include <algorithm>
+#include <iterator>
+#include <utility>
+
 namespace Info {
 namespace Profile {
 namespace {
 
 constexpr auto kDay = Data::WorkingInterval::kDay;
 constexpr auto kPeerIdLinkIndex = uint16(1);
+
+[[nodiscard]] TimeId EstimateRegistrationDate(uint64 id) {
+	static constexpr std::pair<uint64, TimeId> points[] = {
+		{ 1000000ULL, 1380326400 },
+		{ 2768409ULL, 1383264000 },
+		{ 7679610ULL, 1388448000 },
+		{ 11538514ULL, 1391212000 },
+		{ 15835244ULL, 1392940000 },
+		{ 23646077ULL, 1393459000 },
+		{ 38015510ULL, 1393632000 },
+		{ 44634663ULL, 1399334000 },
+		{ 46145305ULL, 1400198000 },
+		{ 54845238ULL, 1411257000 },
+		{ 63263518ULL, 1414454000 },
+		{ 101260938ULL, 1425600000 },
+		{ 101323197ULL, 1426204000 },
+		{ 103151531ULL, 1433376000 },
+		{ 109393468ULL, 1439078000 },
+		{ 112594714ULL, 1439683000 },
+		{ 124872445ULL, 1439856000 },
+		{ 125828524ULL, 1444003000 },
+		{ 133909606ULL, 1444176000 },
+		{ 143445125ULL, 1448928000 },
+		{ 148670295ULL, 1452211000 },
+		{ 152079341ULL, 1453420000 },
+		{ 171295414ULL, 1457481000 },
+		{ 181783990ULL, 1460246000 },
+		{ 222021233ULL, 1465344000 },
+		{ 225034354ULL, 1466208000 },
+		{ 278941742ULL, 1473465000 },
+		{ 285253072ULL, 1476835000 },
+		{ 294851037ULL, 1479600000 },
+		{ 297621225ULL, 1481846000 },
+		{ 328594461ULL, 1482969000 },
+		{ 337808429ULL, 1487707000 },
+		{ 341546272ULL, 1487782000 },
+		{ 352940995ULL, 1487894000 },
+		{ 369669043ULL, 1490918000 },
+		{ 400169472ULL, 1501459000 },
+		{ 616816630ULL, 1529625600 },
+		{ 681896077ULL, 1532821500 },
+		{ 727572658ULL, 1543708800 },
+		{ 925078064ULL, 1563290000 },
+		{ 928636984ULL, 1581513420 },
+		{ 1054883348ULL, 1585674420 },
+		{ 1145856008ULL, 1586342040 },
+		{ 1227964864ULL, 1596127860 },
+		{ 1382531194ULL, 1600188120 },
+		{ 1658586909ULL, 1613148540 },
+		{ 1660971491ULL, 1613329440 },
+		{ 1692464211ULL, 1615402500 },
+		{ 1719536397ULL, 1619293500 },
+		{ 1721844091ULL, 1620224820 },
+		{ 1807942741ULL, 1625520300 },
+		{ 1972424006ULL, 1631669400 },
+		{ 1974255900ULL, 1634000000 },
+		{ 2078711279ULL, 1634321820 },
+		{ 2120496865ULL, 1636714020 },
+		{ 2138472342ULL, 1637590800 },
+		{ 5186883095ULL, 1648764360 },
+		{ 5318092331ULL, 1652024220 },
+		{ 5362593868ULL, 1652024520 },
+		{ 5409444610ULL, 1659025020 },
+		{ 5416026704ULL, 1660925460 },
+		{ 5465223076ULL, 1661710860 },
+		{ 5499934702ULL, 1662130740 },
+		{ 5608562550ULL, 1664012820 },
+		{ 5666819340ULL, 1664112240 },
+		{ 5778063231ULL, 1667477640 },
+		{ 5802242180ULL, 1671821040 },
+		{ 5853442730ULL, 1674866100 },
+		{ 6020888206ULL, 1675534800 },
+		{ 6057123350ULL, 1676198350 },
+		{ 6058560984ULL, 1686907980 },
+		{ 6182056052ULL, 1687870740 },
+		{ 6279839148ULL, 1688399160 },
+		{ 6321562426ULL, 1688486760 },
+		{ 6386727079ULL, 1691696880 },
+		{ 6429580803ULL, 1692082680 },
+		{ 6813121418ULL, 1698489600 },
+		{ 6865576492ULL, 1699052400 },
+		{ 6925870357ULL, 1701192327 },
+		{ 7000000000ULL, 1711889200 },
+		{ 7103700000ULL, 1713866400 },
+		{ 7107400000ULL, 1718272800 },
+		{ 7366200000ULL, 1723024800 },
+		{ 7398600000ULL, 1723024800 },
+		{ 7423300000ULL, 1723716000 },
+		{ 7444300000ULL, 1723975200 },
+		{ 7469400000ULL, 1725098400 },
+		{ 7469700000ULL, 1726221600 },
+		{ 7533900000ULL, 1726480800 },
+		{ 7625100000ULL, 1727690400 },
+		{ 7654300000ULL, 1728208800 },
+		{ 7657400000ULL, 1731841200 },
+		{ 7683400000ULL, 1732446000 },
+		{ 7939700000ULL, 1732791600 },
+		{ 7958700000ULL, 1735642800 },
+		{ 8085100000ULL, 1738494000 },
+		{ 8102800000ULL, 1739012400 },
+		{ 8174700000ULL, 1740567600 },
+		{ 8178600000ULL, 1740999600 },
+		{ 9299605786ULL, 1795132800 },
+	};
+	const auto begin = std::begin(points);
+	const auto end = std::end(points);
+	if (id <= begin->first) {
+		return begin->second;
+	}
+	const auto i = std::lower_bound(
+		begin + 1,
+		end,
+		id,
+		[](const auto &point, uint64 value) {
+			return point.first < value;
+		});
+	if (i == end) {
+		return std::prev(end)->second;
+	}
+	const auto &[toId, toDate] = *i;
+	const auto &[fromId, fromDate] = *std::prev(i);
+	const auto offset = (int64(id - fromId) * (toDate - fromDate))
+		/ int64(toId - fromId);
+	return fromDate + TimeId(offset);
+}
+
+[[nodiscard]] TextWithEntities RegistrationDateValue(
+		not_null<UserData*> user) {
+	const auto month = user->registrationMonth();
+	const auto year = user->registrationYear();
+	const auto exact = (month > 0) && (year > 0);
+	const auto date = exact
+		? QDate(year, month, 1)
+		: base::unixtime::parse(EstimateRegistrationDate(
+			user->id.value & PeerId::kChatTypeMask)).date();
+	const auto formatted = langMonthOfYearFull(date.month(), date.year());
+	return exact
+		? TextWithEntities{ formatted }
+		: TextWithEntities{ tr::lng_info_registration_date_approx(
+			tr::now,
+			lt_date,
+			formatted) };
+}
 
 class DraggableUrlClickHandler final : public UrlClickHandler {
 public:
@@ -1731,6 +1881,19 @@ BlockPart DetailsFiller::makeInfo() {
 				AddPhoneSpoilerMenu(request.menu, user);
 			};
 			phoneLabel->setContextMenuHook(hook);
+		}
+		if (GetEnhancedBool("estimate_registration_date") && !user->isBot()) {
+			auto registration = rpl::single(rpl::empty) | rpl::then(
+				user->session().changes().peerFlagsValue(
+					user,
+					Data::PeerUpdate::Flag::FullInfo)
+			) | rpl::map([=] {
+				return RegistrationDateValue(user);
+			});
+			addInfoOneLine(
+				tr::lng_new_contact_registration(),
+				std::move(registration),
+				QString());
 		}
 		auto label = user->isBot()
 			? tr::lng_info_about_label()

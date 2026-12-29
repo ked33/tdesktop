@@ -14,6 +14,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/unixtime.h"
 #include "core/application.h"
 #include "core/click_handler_types.h"
+#include "core/text_sanitizer.h"
+#include "settings.h"
 #include "data/data_changes.h"
 #include "data/data_channel.h"
 #include "data/data_chat.h"
@@ -308,9 +310,21 @@ void PeerData::updateNameDelayed(
 		const QString &newName,
 		const QString &newNameOrPhone,
 		const QString &newUsername) {
-	if (_name == newName && _nameVersion > 1) {
+	auto filteredName = QString();
+	auto filteredNameOrPhone = QString();
+	const auto *name = &newName;
+	const auto *nameOrPhone = &newNameOrPhone;
+	if (GetEnhancedBool("filter_zalgo")) {
+		filteredName = newName;
+		filteredNameOrPhone = newNameOrPhone;
+		Core::FilterZalgo(filteredName);
+		Core::FilterZalgo(filteredNameOrPhone);
+		name = &filteredName;
+		nameOrPhone = &filteredNameOrPhone;
+	}
+	if (_name == *name && _nameVersion > 1) {
 		if (isUser()) {
-			if (asUser()->nameOrPhone == newNameOrPhone
+			if (asUser()->nameOrPhone == *nameOrPhone
 				&& asUser()->editableUsername() == newUsername) {
 				return;
 			}
@@ -322,7 +336,7 @@ void PeerData::updateNameDelayed(
 			return;
 		}
 	}
-	_name = newName;
+	_name = *name;
 	invalidateEmptyUserpic();
 
 	if (_randomNumber == 0) {
@@ -341,7 +355,7 @@ void PeerData::updateNameDelayed(
 			asUser()->setUsername(newUsername);
 			flags |= UpdateFlag::Username;
 		}
-		asUser()->setNameOrPhone(newNameOrPhone);
+		asUser()->setNameOrPhone(*nameOrPhone);
 	} else if (isChannel()) {
 		if (asChannel()->editableUsername() != newUsername) {
 			asChannel()->setUsername(newUsername);

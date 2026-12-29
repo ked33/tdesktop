@@ -281,6 +281,61 @@ namespace Settings {
 			EnhancedSettings::Write();
 		}, container->lifetime());
 
+		trackSearch(
+			AddButtonWithIcon(
+				container,
+				tr::lng_settings_poll_results_before_voting(),
+				st::settingsButtonNoIcon
+			),
+			u"enhanced/poll_results_before_voting"_q)->toggleOn(
+			rpl::single(GetEnhancedBool("poll_results_before_voting"))
+		)->toggledChanges(
+		) | rpl::filter([=](bool toggled) {
+			return (toggled != GetEnhancedBool("poll_results_before_voting"));
+		}) | rpl::on_next([=](bool toggled) {
+			SetEnhancedValue("poll_results_before_voting", toggled);
+			EnhancedSettings::Write();
+		}, container->lifetime());
+		AddDividerText(
+			container,
+			tr::lng_settings_poll_results_before_voting_about());
+
+		trackSearch(
+			AddButtonWithIcon(
+				container,
+				tr::lng_settings_filter_zalgo(),
+				st::settingsButtonNoIcon
+			),
+			u"enhanced/filter_zalgo"_q)->toggleOn(
+			rpl::single(GetEnhancedBool("filter_zalgo"))
+		)->toggledChanges(
+		) | rpl::filter([=](bool toggled) {
+			return (toggled != GetEnhancedBool("filter_zalgo"));
+		}) | rpl::on_next([=](bool toggled) {
+			SetEnhancedValue("filter_zalgo", toggled);
+			EnhancedSettings::Write();
+		}, container->lifetime());
+		AddDividerText(container, tr::lng_settings_filter_zalgo_about());
+
+		trackSearch(
+			AddButtonWithIcon(
+				container,
+				tr::lng_settings_estimate_registration_date(),
+				st::settingsButtonNoIcon
+			),
+			u"enhanced/estimate_registration_date"_q)->toggleOn(
+			rpl::single(GetEnhancedBool("estimate_registration_date"))
+		)->toggledChanges(
+		) | rpl::filter([=](bool toggled) {
+			return (toggled != GetEnhancedBool("estimate_registration_date"));
+		}) | rpl::on_next([=](bool toggled) {
+			SetEnhancedValue("estimate_registration_date", toggled);
+			EnhancedSettings::Write();
+		}, container->lifetime());
+		AddDividerText(
+			container,
+			tr::lng_settings_estimate_registration_date_about());
+
 		auto messageMediaSizeButton = trackSearch(
 			AddButtonWithLabel(
 				container,
@@ -2103,6 +2158,14 @@ namespace Settings {
 			"show_messages_id",
 			tr::lng_settings_show_message_id(tr::now));
 		addBool(
+			"poll_results_before_voting",
+			tr::lng_settings_poll_results_before_voting(tr::now),
+			{ tr::lng_settings_poll_results_before_voting_about(tr::now) });
+		addBool(
+			"filter_zalgo",
+			tr::lng_settings_filter_zalgo(tr::now),
+			{ tr::lng_settings_filter_zalgo_about(tr::now) });
+		addBool(
 			"label_channel_user",
 			tr::lng_settings_label_channel_user(tr::now));
 		addButton(
@@ -2345,6 +2408,10 @@ namespace Settings {
 		addButton(
 			u"enhanced/section_other"_q,
 			tr::lng_enhanced_group_appearance(tr::now));
+		addBool(
+			"estimate_registration_date",
+			tr::lng_settings_estimate_registration_date(tr::now),
+			{ tr::lng_settings_estimate_registration_date_about(tr::now) });
 		addBool(
 			"show_recent_chats_button",
 			tr::lng_settings_show_recent_chats_button(tr::now));

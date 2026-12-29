@@ -785,6 +785,8 @@ PRIVATE
     core/sandbox.h
     core/shortcuts.cpp
     core/shortcuts.h
+    core/text_sanitizer.cpp
+    core/text_sanitizer.h
     core/ton_explorer_url.cpp
     core/ton_explorer_url.h
     core/ui_integration.cpp

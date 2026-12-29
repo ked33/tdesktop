@@ -22,6 +22,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "chat_helpers/stickers_gift_box_pack.h"
 #include "core/application.h"
 #include "core/click_handler_types.h"
+#include "core/text_sanitizer.h"
+#include "settings.h"
 #include "data/business/data_shortcut_messages.h"
 #include "data/components/ephemeral_messages.h"
 #include "data/components/scheduled_messages.h"
@@ -4919,6 +4921,9 @@ void HistoryItem::detectTextLinks(
 }
 
 void HistoryItem::setText(TextWithEntities textWithEntities) {
+	if (GetEnhancedBool("filter_zalgo")) {
+		Core::FilterZalgo(textWithEntities);
+	}
 	if (const auto widget = Get<BlockedWidgetState>()) {
 		widget->text = textWithEntities;
 		if (widget->hidden) {
