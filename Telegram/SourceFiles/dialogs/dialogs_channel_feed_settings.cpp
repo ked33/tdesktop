@@ -1,5 +1,7 @@
 #include "dialogs/dialogs_channel_feed.h"
 
+#include "dialogs/dialogs_channel_feed_preview.h"
+
 #include "api/api_channel_feed_settings.h"
 #include "apiwrap.h"
 #include "base/timer.h"
@@ -88,7 +90,7 @@ private:
 		const auto list = session().data().chatsList(folder);
 		for (const auto &row : list->indexed()->all()) {
 			const auto history = row->history();
-			const auto channel = history ? history->peer->asBroadcast() : nullptr;
+			const auto channel = history ? history->peer->asChannel() : nullptr;
 			if (channel && channel->amIn() && Api::FeedAccessible(channel)
 				&& !_settings->sources.contains(channel->id)
 				&& !delegate()->peerListFindRow(channel->id.value)) {
@@ -110,7 +112,7 @@ void ShowJoined(Controller controller, SettingsPtr settings) {
 			box->setTitle(tr::lng_channel_feed_joined());
 			box->addButton(tr::lng_channel_feed_add(), [=] {
 				for (const auto peer : box->collectSelectedRows()) {
-					const auto channel = peer->asBroadcast();
+					const auto channel = peer->asChannel();
 					if (channel && channel->amIn() && Api::FeedAccessible(channel)) {
 						settings->sources.emplace(channel->id, Api::FeedSourceFrom(channel));
 					}
@@ -124,9 +126,15 @@ void ShowJoined(Controller controller, SettingsPtr settings) {
 
 class Batch final : public base::has_weak_ptr {
 public:
-	Batch(SettingsPtr settings, not_null<Ui::FlatLabel*> output)
+	using Preview = Fn<void(Api::FeedSource, Data::MessagePosition, int)>;
+
+	Batch(
+		SettingsPtr settings,
+		not_null<Ui::FlatLabel*> output,
+		Preview preview = nullptr)
 	: _settings(std::move(settings))
 	, _output(output)
+	, _preview(std::move(preview))
 	, _api(&_settings->session()->mtp())
 	, _timer([=] {
 		_api.request(base::take(_request)).cancel();
@@ -145,9 +153,17 @@ public:
 		next();
 	}
 
+	void addPeer(PeerId id) {
+		_running = true;
+		_line = tr::lng_channel_feed_save(tr::now);
+		_timer.callOnce(20000);
+		check(id);
+	}
+
 	void stop() {
 		_timer.cancel();
 		_running = false;
+		_lines.clear();
 		if (_request) {
 			_api.request(base::take(_request)).cancel();
 		}
@@ -168,7 +184,9 @@ private:
 		const auto owner = &_settings->session()->data();
 		const auto fail = [=](const MTP::Error &error) { failed(error); };
 		_timer.callOnce(20000);
-		if (const auto id = _address.id) {
+		if (_preview && _address.username.isEmpty()) {
+			finish(tr::lng_channel_feed_invalid(tr::now));
+		} else if (const auto id = _address.id) {
 			if (_settings->sources.contains(id)) {
 				finish(tr::lng_channel_feed_duplicate(tr::now));
 				return;
@@ -208,18 +226,22 @@ private:
 		const auto channel = peerIsChannel(id)
 			? owner->channelLoaded(peerToChannel(id))
 			: nullptr;
-		if (!channel || !Api::FeedAccessible(channel)) {
+		if (_preview && channel && (!Api::FeedAccessible(channel)
+			|| channel->username().isEmpty())) {
+			finish(tr::lng_channel_feed_restricted(tr::now));
+		} else if (!channel || !Api::FeedAccessible(channel)) {
 			finish(_address.id
 				? tr::lng_channel_feed_try_link(tr::now)
 				: tr::lng_channel_feed_unavailable(tr::now));
-		} else if (_settings->sources.contains(id)) {
+		} else if (!_preview && _settings->sources.contains(id)) {
 			finish(tr::lng_channel_feed_duplicate(tr::now));
-		} else if (channel->amIn()) {
+		} else if (!_preview && channel->amIn() && channel->isBroadcast()) {
 			add(channel, -1);
 		} else {
+			const auto target = _preview ? _address.message : 0;
 			_request = _api.request(MTPmessages_GetHistory(
 				channel->input(),
-				MTP_int(0),
+				MTP_int(target ? target + 1 : 0),
 				MTP_int(0),
 				MTP_int(0),
 				MTP_int(1),
@@ -231,15 +253,37 @@ private:
 					finish(tr::lng_channel_feed_failed(tr::now));
 				}, [&](const auto &data) {
 					owner->processChats(data.vchats());
+					if (!Api::FeedAccessible(channel)) {
+						finish(tr::lng_channel_feed_restricted(tr::now));
+						return;
+					}
 					auto latest = 0;
+					auto position = Data::MaxMessagePosition;
 					for (const auto &message : data.vmessages().v) {
+						if (message.type() == mtpc_messageEmpty) {
+							continue;
+						}
 						if (PeerFromMessage(message) != id) {
 							finish(tr::lng_channel_feed_unavailable(tr::now));
 							return;
 						}
-						latest = std::max(latest, int(IdFromMessage(message).bare));
+						const auto msg = IdFromMessage(message);
+						latest = std::max(latest, int(msg.bare));
+						if (target && msg == target && message.type() == mtpc_message
+							&& msg > channel->availableMinId() && DateFromMessage(message)) {
+							position = { FullMsgId(id, msg), DateFromMessage(message) };
+						}
 					}
-					add(channel, channel->amIn() ? -1 : latest);
+					if (target && position == Data::MaxMessagePosition) {
+						finish(tr::lng_channel_feed_missing(tr::now));
+					} else if (_preview) {
+						_timer.cancel();
+						_request = 0;
+						_running = false;
+						_preview(Api::FeedSourceFrom(channel), position, target);
+					} else {
+						add(channel, channel->amIn() ? -1 : latest);
+					}
 				});
 			}).fail([=](const MTP::Error &error) {
 				failed(error);
@@ -253,7 +297,9 @@ private:
 			return;
 		}
 		auto source = Api::FeedSourceFrom(channel);
-		source.unread.baseline = latest;
+		if (!source.group) {
+			source.unread.baseline = latest;
+		}
 		if (_settings->sources.emplace(channel->id, std::move(source)).second) {
 			_changed = true;
 			finish(tr::lng_channel_feed_added(tr::now) + u" · "_q + channel->name());
@@ -276,6 +322,15 @@ private:
 			_output->setText(_report);
 			_request = 0;
 			stop();
+		} else if (_preview && (error.type() == u"CHANNEL_PRIVATE"_q
+			|| error.type() == u"USER_BANNED_IN_CHANNEL"_q
+			|| error.type() == u"CHANNEL_PUBLIC_GROUP_NA"_q)) {
+			finish(tr::lng_channel_feed_restricted(tr::now));
+		} else if (_preview && error.type() == u"MESSAGE_ID_INVALID"_q) {
+			finish(tr::lng_channel_feed_missing(tr::now));
+		} else if (_preview && (error.type() == u"USERNAME_INVALID"_q
+			|| error.type() == u"USERNAME_NOT_OCCUPIED"_q)) {
+			finish(tr::lng_channel_feed_unavailable(tr::now));
 		} else {
 			finish(_address.id
 				? tr::lng_channel_feed_try_link(tr::now)
@@ -288,11 +343,16 @@ private:
 		_request = 0;
 		_report += _line + u" — "_q + status + '\n';
 		_output->setText(_report);
-		crl::on_main(this, [=] { next(); });
+		if (_lines.empty()) {
+			stop();
+		} else {
+			crl::on_main(this, [=] { next(); });
+		}
 	}
 
 	const SettingsPtr _settings;
 	const not_null<Ui::FlatLabel*> _output;
+	Preview _preview;
 	Api::FeedAddress _address;
 	QStringList _lines;
 	QString _line;
@@ -364,7 +424,9 @@ void SelectSources(
 			rows->clear();
 			const auto query = search->getLastText().trimmed();
 			for (const auto &[id, source] : settings->sources) {
-				const auto text = source.title + (source.username.isEmpty()
+				const auto text = (source.group
+					? tr::lng_channel_feed_group(tr::now) + u" · "_q
+					: QString()) + source.title + (source.username.isEmpty()
 					? QString()
 					: u"  @"_q + source.username);
 				if (!text.contains(query, Qt::CaseInsensitive)) {
@@ -530,6 +592,78 @@ void ShowCategory(
 	}));
 }
 
+}
+
+void ShowPreviewInput(Controller controller) {
+	const auto settings = controller->session().channelFeedSettings();
+	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+		WatchBox(box);
+		box->setTitle(tr::lng_channel_feed_preview());
+		const auto content = box->verticalLayout();
+		const auto input = box->addRow(object_ptr<Ui::InputField>(
+			content,
+			st::defaultInputField,
+			tr::lng_channel_feed_preview_hint()), st::boxRowPadding);
+		input->setInputMethodHints(Qt::ImhUrlCharactersOnly
+			| Qt::ImhNoAutoUppercase
+			| Qt::ImhNoPredictiveText);
+		const auto output = box->addRow(
+			object_ptr<Ui::FlatLabel>(content, st::boxLabel),
+			st::boxRowPadding);
+		const auto batch = box->lifetime().make_state<Batch>(settings, output, [=](
+				Api::FeedSource source,
+				Data::MessagePosition position,
+				int message) {
+			crl::on_main(controller, [=] {
+				if (EnhancedSettings::ChannelFeedEnabled()) {
+					ShowNativePreview(controller, source, position, message);
+				}
+			});
+			box->closeBox();
+		});
+		box->boxClosing() | rpl::on_next([=] { batch->stop(); }, box->lifetime());
+		input->changes() | rpl::on_next([=] {
+			batch->stop();
+			output->setText(QString());
+		}, box->lifetime());
+		box->setFocusCallback([=] { input->setFocusFast(); });
+		const auto submit = [=] {
+			const auto text = input->getLastText().trimmed();
+			if (Api::ParseFeedAddress(text).username.isEmpty()) {
+				output->setText(tr::lng_channel_feed_invalid(tr::now));
+			} else {
+				batch->start(text);
+			}
+		};
+		input->submits() | rpl::on_next(submit, box->lifetime());
+		box->addButton(tr::lng_channel_feed_preview(), submit);
+		box->addButton(tr::lng_cancel(), [=] { box->closeBox(); });
+		box->addLeftButton(tr::lng_channel_feed_web(), [=] {
+			const auto address = Api::ParseFeedAddress(input->getLastText());
+			if (address.username.isEmpty()) {
+				output->setText(tr::lng_channel_feed_invalid(tr::now));
+				return;
+			}
+			batch->stop();
+			ShowWebPreview(controller, address);
+		});
+	}));
+}
+
+void AddPreview(Controller controller, PeerId id) {
+	const auto settings = controller->session().channelFeedSettings();
+	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+		WatchBox(box);
+		box->setTitle(tr::lng_channel_feed_save());
+		const auto output = box->addRow(object_ptr<Ui::FlatLabel>(
+			box->verticalLayout(),
+			tr::lng_contacts_loading(),
+			st::boxLabel), st::boxRowPadding);
+		const auto batch = box->lifetime().make_state<Batch>(settings, output);
+		box->boxClosing() | rpl::on_next([=] { batch->stop(); }, box->lifetime());
+		box->addButton(tr::lng_box_done(), [=] { box->closeBox(); });
+		batch->addPeer(id);
+	}));
 }
 
 void ShowSettings(Controller controller) {

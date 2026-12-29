@@ -14,14 +14,6 @@ class Session;
 
 namespace Api {
 
-struct FeedSource {
-	PeerId id;
-	QString title;
-	QString username;
-	uint64 accessHash = 0;
-	FeedUnread unread;
-};
-
 struct FeedCategory {
 	QString id;
 	QString name;

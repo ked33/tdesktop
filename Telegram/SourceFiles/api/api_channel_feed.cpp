@@ -18,15 +18,26 @@ constexpr auto kTimeout = crl::time(20000);
 
 }
 
-ChannelFeed::ChannelFeed(std::shared_ptr<ChannelFeedSettings> settings)
+ChannelFeed::ChannelFeed(
+	std::shared_ptr<ChannelFeedSettings> settings,
+	std::optional<FeedSource> preview)
 : _settings(std::move(settings))
 , _session(_settings->session())
+, _preview(std::move(preview))
 , _timeout([=] { checkDeadlines(); })
 , _api(&_session->mtp()) {
 }
 
 ChannelFeed::~ChannelFeed() {
 	stop();
+}
+
+const FeedSource *ChannelFeed::preview() const {
+	return _preview ? &*_preview : nullptr;
+}
+
+const FeedSource &ChannelFeed::sourceFor(PeerId id) const {
+	return _preview ? *_preview : _settings->sources.at(id);
 }
 
 void ChannelFeed::stop() {
@@ -54,11 +65,7 @@ void ChannelFeed::reset(Data::MessagePosition around) {
 	_around = around;
 	_restoring = around && around != Data::MaxMessagePosition;
 	const auto owner = &_session->data();
-	const auto tab = _settings->category();
-	for (const auto &[id, source] : _settings->sources) {
-		if (tab && !tab->channels.contains(id)) {
-			continue;
-		}
+	const auto add = [&](PeerId id) {
 		auto &stream = _streams[id];
 		stream.newer.done = !_restoring;
 		if (_restoring) {
@@ -67,6 +74,16 @@ void ChannelFeed::reset(Data::MessagePosition around) {
 		} else if (const auto history = _settings->joined(id)) {
 			if (const auto last = history->lastServerMessage()) {
 				stream.older.bound = last->position();
+			}
+		}
+	};
+	if (_preview) {
+		add(_preview->id);
+	} else {
+		const auto tab = _settings->category();
+		for (const auto &[id, source] : _settings->sources) {
+			if (!tab || tab->channels.contains(id)) {
+				add(id);
 			}
 		}
 	}
@@ -286,8 +303,10 @@ void ChannelFeed::setAtBottom(bool atBottom) {
 
 void ChannelFeed::addLive(not_null<HistoryItem*> item) {
 	const auto id = item->fullId();
+	const auto channel = item->history()->peer->asChannel();
 	if (!item->isRegular() || item->isService() || !IsServerMsgId(id.msg)
-		|| !_settings->joined(id.peer) || _window.contains(id)) {
+		|| !channel || !channel->amIn() || !FeedAccessible(channel)
+		|| _window.contains(id)) {
 		return;
 	}
 	auto &stream = _streams.at(id.peer);
@@ -314,7 +333,7 @@ void ChannelFeed::addLive(not_null<HistoryItem*> item) {
 }
 
 void ChannelFeed::fetch(PeerId id, Stream &stream) {
-	auto &source = _settings->sources.at(id);
+	const auto &source = sourceFor(id);
 	const auto channel = _session->data().channelLoaded(peerToChannel(id));
 	const auto hash = (channel && channel->accessHash())
 		? channel->accessHash()
@@ -360,20 +379,23 @@ void ChannelFeed::received(PeerId id, const MTPmessages_Messages &result) {
 			stream.failed = true;
 			return;
 		}
-		auto &source = _settings->sources.at(id);
+		auto &source = _preview ? *_preview : _settings->sources.at(id);
 		if (source.accessHash != channel->accessHash()
 			|| source.username != channel->username()
+			|| source.group != channel->isMegagroup()
 			|| source.title != channel->name()) {
 			source.accessHash = channel->accessHash();
 			source.title = channel->name();
 			source.username = channel->username();
-			_dirty = true;
+			source.group = channel->isMegagroup();
+			_dirty = !_preview;
 		}
 		const auto previous = cursor.offset.id;
 		const auto had = cursor.buffer.size();
 		const auto history = owner->historyLoaded(id);
 		auto first = std::numeric_limits<int>::max();
 		auto last = 0;
+		const auto track = source.tracksUnread(_preview.has_value());
 		auto posts = std::vector<int>();
 		for (const auto &message : data.vmessages().v) {
 			const auto msg = int(IdFromMessage(message).bare);
@@ -392,7 +414,9 @@ void ChannelFeed::received(PeerId id, const MTPmessages_Messages &result) {
 			}
 			const auto full = FullMsgId(id, msg);
 			const auto group = message.c_message().vgrouped_id();
-			posts.push_back(msg);
+			if (track && !channel->amIn()) {
+				posts.push_back(msg);
+			}
 			if (!_window.contains(full)) {
 				cursor.buffer.push_back({
 					{ { full, DateFromMessage(message) }, group ? uint64(group->v) : 0 },
@@ -401,10 +425,10 @@ void ChannelFeed::received(PeerId id, const MTPmessages_Messages &result) {
 			}
 		}
 		stream.newest = std::max(stream.newest, last);
-		if (channel->amIn() && source.unread.baseline >= 0) {
+		if (track && channel->amIn() && source.unread.baseline >= 0) {
 			source.unread = FeedUnread();
 			_dirty = true;
-		} else if (!channel->amIn()) {
+		} else if (track && !channel->amIn()) {
 			if (source.unread.baseline < 0 && !previous && !cursor.offset.date) {
 				source.unread.baseline = last;
 				_dirty = true;
@@ -445,7 +469,7 @@ void ChannelFeed::resolve(PeerId id) {
 	const auto generation = _generation;
 	stream.request = _api.request(MTPcontacts_ResolveUsername(
 		MTP_flags(0),
-		MTP_string(_settings->sources.at(id).username),
+		MTP_string(sourceFor(id).username),
 		MTP_string()
 	)).done([=](const MTPcontacts_ResolvedPeer &result) {
 		if (generation != _generation) {
@@ -479,7 +503,7 @@ void ChannelFeed::failed(PeerId id, const MTP::Error &error) {
 		}
 		finish();
 	} else if (!stream.resolved && error.code() == 400
-		&& !_settings->sources.at(id).username.isEmpty()) {
+		&& !sourceFor(id).username.isEmpty()) {
 		resolve(id);
 	} else {
 		stream.failed = true;
@@ -527,7 +551,7 @@ QStringList ChannelFeed::failures() const {
 	auto result = QStringList();
 	for (const auto &[id, stream] : _streams) {
 		if (stream.failed) {
-			result.push_back(_settings->sources.at(id).title);
+			result.push_back(sourceFor(id).title);
 		}
 	}
 	return result;

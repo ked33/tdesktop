@@ -1113,6 +1113,8 @@ PRIVATE
     dialogs/dialogs_news_section.h
     dialogs/dialogs_channel_feed.cpp
     dialogs/dialogs_channel_feed.h
+    dialogs/dialogs_channel_feed_preview.cpp
+    dialogs/dialogs_channel_feed_preview.h
     dialogs/dialogs_channel_feed_settings.cpp
     dialogs/dialogs_news_sources.cpp
     dialogs/dialogs_news_translate.cpp

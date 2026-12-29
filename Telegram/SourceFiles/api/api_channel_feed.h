@@ -12,7 +12,10 @@ namespace Api {
 
 class ChannelFeed final : public base::has_weak_ptr {
 public:
-	explicit ChannelFeed(std::shared_ptr<ChannelFeedSettings> settings);
+	ChannelFeed(
+		std::shared_ptr<ChannelFeedSettings> settings,
+		std::optional<FeedSource> preview);
+	[[nodiscard]] const FeedSource *preview() const;
 	~ChannelFeed();
 
 	void reset(Data::MessagePosition around);
@@ -50,6 +53,7 @@ private:
 		bool resolved = false;
 	};
 
+	[[nodiscard]] const FeedSource &sourceFor(PeerId id) const;
 	[[nodiscard]] bool available(bool newer) const;
 	[[nodiscard]] Data::MessagesSlice slice() const;
 	void requestMore();
@@ -67,6 +71,7 @@ private:
 
 	const std::shared_ptr<ChannelFeedSettings> _settings;
 	const not_null<Main::Session*> _session;
+	std::optional<FeedSource> _preview;
 	FeedWindow _window;
 	std::map<PeerId, Stream> _streams;
 	Data::MessagePosition _around;

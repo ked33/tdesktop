@@ -2,6 +2,7 @@
 
 #include <cstdlib>
 #include <iostream>
+#include <limits>
 
 namespace {
 
@@ -37,6 +38,13 @@ void Addresses() {
 	}
 	for (const auto &address : {
 		u"t.me/+private"_q,
+		u"t.me/joinchat/123"_q,
+		u"t.me/appinn/0"_q,
+		u"t.me/appinn/-1"_q,
+		u"t.me/appinn/2147483647"_q,
+		u"t.me/appinn/987654321012345"_q,
+		u"t.me/appinn/0/11"_q,
+		u"t.me/appinn/2/3/4"_q,
 		u"https://example.com/appinn"_q,
 		u"t.me/c/123/456"_q,
 		u"-1000000000000"_q,
@@ -46,6 +54,34 @@ void Addresses() {
 		const auto parsed = ParseFeedAddress(address);
 		Check(!parsed.id && parsed.username.isEmpty(), "invalid address");
 	}
+}
+
+void Preview() {
+	Check(ParseFeedAddress(u"t.me/appinn/12/34?single"_q).message == 34,
+		"topic message");
+	Check(ParseFeedAddress(u"https://t.me/s/appinn/9"_q).message == 9,
+		"public post");
+	Check(!ParseFeedAddress(u"@appinn"_q).message, "latest");
+	constexpr auto kMax = std::numeric_limits<int>::max() - 1;
+	const auto low = FeedPageAround(1);
+	const auto high = FeedPageAround(kMax);
+	Check(low.first == 1 && low.last == 3 && !low.previous, "lower edge");
+	Check(high.first == kMax - 2 && high.last == kMax && !high.next, "upper edge");
+	Check(!FeedPageAround(0).first && !FeedPageAround(kMax, 1).first, "outside range");
+	Check(FeedPageAround(4, -1).last == 1, "partial first page");
+	Check(FeedPageAround(kMax - 3, 1).first == kMax, "partial last page");
+	Check(FeedPageAround(23, 1).first == FeedPageAround(23).last + 1,
+		"consecutive pages");
+	auto source = FeedSource();
+	source.unread.count = 6;
+	Check(!source.group && source.counts(std::nullopt).displayed() == 6,
+		"legacy channel");
+	Check(source.tracksUnread(false) && !source.tracksUnread(true),
+		"preview leaves channel progress unchanged");
+	source.group = true;
+	Check(!source.tracksUnread(false) && !source.counts(std::nullopt).displayed()
+		&& !source.counts(9).displayed()
+		&& !source.counts(9).markable(), "group isolation");
 }
 
 void Unread() {
@@ -139,6 +175,7 @@ void Albums() {
 
 int main() {
 	Addresses();
+	Preview();
 	Unread();
 	Paging();
 	Albums();

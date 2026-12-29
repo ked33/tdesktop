@@ -1327,6 +1327,11 @@ not_null<History*> Element::history() const {
 }
 
 PeerData *Element::displayFrom() const {
+	if (delegate()->elementChannelFeed() && _data->history()->peer->isMegagroup()) {
+		if (const auto sender = _data->displayFrom()) {
+			return sender;
+		}
+	}
 	return (_context == Context::WelcomeMessages || delegate()->elementChannelFeed())
 		? _data->history()->peer.get()
 		: _data->displayFrom();
@@ -2434,6 +2439,9 @@ void Element::refreshDataId() {
 }
 
 bool Element::computeIsAttachToPrevious(not_null<Element*> previous) {
+	if (delegate()->elementChannelFeed() && history() != previous->history()) {
+		return false;
+	}
 	const auto mayBeAttached = [](not_null<Element*> view) {
 		const auto item = view->data();
 		return !item->isService()

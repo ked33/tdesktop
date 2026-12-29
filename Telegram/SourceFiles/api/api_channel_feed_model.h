@@ -14,9 +14,19 @@ namespace Api {
 struct FeedAddress {
 	PeerId id;
 	QString username;
+	int message = 0;
 };
 
 [[nodiscard]] FeedAddress ParseFeedAddress(QString text);
+
+struct FeedWebPage {
+	int first = 0;
+	int last = 0;
+	bool previous = false;
+	bool next = false;
+};
+
+[[nodiscard]] FeedWebPage FeedPageAround(int message, int page = 0);
 
 struct FeedUnread {
 	struct Range {
@@ -40,6 +50,23 @@ struct FeedCount {
 	}
 	[[nodiscard]] bool markable() const {
 		return joined.value_or(0) > 0;
+	}
+};
+
+struct FeedSource {
+	PeerId id;
+	QString title;
+	QString username;
+	uint64 accessHash = 0;
+	bool group = false;
+	FeedUnread unread;
+
+	[[nodiscard]] bool tracksUnread(bool preview) const {
+		return !preview && !group;
+	}
+
+	[[nodiscard]] FeedCount counts(std::optional<int> joined) const {
+		return group ? FeedCount() : FeedCount{ unread.count, joined };
 	}
 };
 

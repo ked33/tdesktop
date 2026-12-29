@@ -23,7 +23,12 @@ PeerId ReadId(QJsonValue raw) {
 }
 
 bool FeedAccessible(not_null<ChannelData*> channel) {
-	return channel->isBroadcast()
+	return !channel->isCommunity()
+		&& !channel->isMonoforum()
+		&& (channel->isBroadcast()
+			|| (channel->isMegagroup()
+				&& channel->hasUsername()
+				&& !channel->username().isEmpty()))
 		&& !channel->isForbidden()
 		&& (channel->amIn() || channel->isPublic())
 		&& channel->computeUnavailableReason().isEmpty()
@@ -36,6 +41,7 @@ FeedSource FeedSourceFrom(not_null<ChannelData*> channel) {
 		.title = channel->name(),
 		.username = channel->username(),
 		.accessHash = channel->accessHash(),
+		.group = channel->isMegagroup(),
 	};
 }
 
@@ -56,6 +62,10 @@ ChannelFeedSettings::ChannelFeedSettings(not_null<Main::Session*> session)
 		source.title = item.value(u"title"_q).toString();
 		source.username = item.value(u"username"_q).toString();
 		source.accessHash = item.value(u"access"_q).toString().toULongLong();
+		source.group = item.value(u"group"_q).toBool();
+		if (source.group) {
+			continue;
+		}
 		source.unread.baseline = item.value(u"baseline"_q).toInt(-1);
 		source.unread.count = item.value(u"unread"_q).toInt();
 		for (const auto &entry : item.value(u"covered"_q).toArray()) {
@@ -126,16 +136,16 @@ History *ChannelFeedSettings::joined(PeerId id) const {
 
 FeedCount ChannelFeedSettings::counts(const FeedSource &source) const {
 	if (const auto history = joined(source.id)) {
-		return { .joined = history->unreadCount() };
+		return source.counts(history->unreadCount());
 	}
 	const auto channel = _session->data().channelLoaded(peerToChannel(source.id));
-	return { .local = (channel && channel->amIn()) ? 0 : source.unread.count };
+	return (channel && channel->amIn()) ? FeedCount() : source.counts(std::nullopt);
 }
 
 std::vector<PeerId> ChannelFeedSettings::markable() const {
 	auto result = std::vector<PeerId>();
 	for (const auto &[id, source] : sources) {
-		if (selected(id) && counts(source).markable()) {
+		if (!source.group && selected(id) && counts(source).markable()) {
 			result.push_back(id);
 		}
 	}
@@ -146,7 +156,7 @@ int ChannelFeedSettings::unreadCount() const {
 	auto result = 0;
 	const auto tab = category();
 	for (const auto &[id, source] : sources) {
-		if (!tab || tab->channels.contains(id)) {
+		if (!source.group && (!tab || tab->channels.contains(id))) {
 			result += counts(source).displayed();
 		}
 	}
@@ -154,16 +164,20 @@ int ChannelFeedSettings::unreadCount() const {
 }
 
 rpl::producer<int> ChannelFeedSettings::badge() const {
+	const auto counted = [=](PeerId id) {
+		const auto i = sources.find(id);
+		return i != sources.end() && !i->second.group && selected(id);
+	};
 	return rpl::single(rpl::empty) | rpl::then(rpl::merge(
 		_changes.events(),
 		_counts.events(),
 		_session->changes().peerUpdates(Data::PeerUpdate::Flag::ChannelAmIn)
 			| rpl::filter([=](const Data::PeerUpdate &update) {
-				return selected(update.peer->id);
+				return counted(update.peer->id);
 			}) | rpl::to_empty,
 		_session->changes().historyUpdates(Data::HistoryUpdate::Flag::UnreadView)
 			| rpl::filter([=](const Data::HistoryUpdate &update) {
-				return selected(update.history->peer->id);
+				return counted(update.history->peer->id);
 			}) | rpl::to_empty
 	)) | rpl::map([=] {
 		return counter ? unreadCount() : 0;
@@ -184,6 +198,7 @@ void ChannelFeedSettings::writeSources() {
 		array.push_back(QJsonObject{
 			{ u"id"_q, QString::number(id.value) },
 			{ u"title"_q, source.title },
+			{ u"group"_q, source.group },
 			{ u"username"_q, source.username },
 			{ u"access"_q, QString::number(source.accessHash) },
 			{ u"baseline"_q, source.unread.baseline },

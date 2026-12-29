@@ -27,14 +27,38 @@ FeedAddress ParseFeedAddress(QString text) {
 	}
 	static const auto expression = QRegularExpression(
 		u"^(?:(?:https?://)?t\\.me/(?:s/)?([a-z][a-z0-9_]{0,31})"_q
-		+ u"(?:/[1-9][0-9]*)?/?(?:[?#][^\\s]*)?|@?([a-z][a-z0-9_]{0,31}))$"_q,
+		+ u"(?:/([1-9][0-9]*)(?:/([1-9][0-9]*))?)?/?(?:[?#][^\\s]*)?"_q
+		+ u"|@?([a-z][a-z0-9_]{0,31}))$"_q,
 		QRegularExpression::CaseInsensitiveOption);
 	const auto match = expression.match(text);
-	if (!match.hasMatch()) {
+	const auto name = match.captured(match.capturedLength(1) ? 1 : 4).toLower();
+	if (name.isEmpty() || name == u"c"_q || name == u"joinchat"_q) {
 		return {};
 	}
-	const auto name = match.captured(match.capturedLength(1) ? 1 : 2);
-	return { .username = name.toLower() };
+	auto message = 0;
+	for (const auto part : { 2, 3 }) {
+		if (match.capturedLength(part)) {
+			message = match.captured(part).toInt();
+			if (message <= 0 || message == std::numeric_limits<int>::max()) {
+				return {};
+			}
+		}
+	}
+	return { .username = name, .message = message };
+}
+
+FeedWebPage FeedPageAround(int message, int page) {
+	constexpr auto kMax = std::numeric_limits<int>::max() - 1;
+	const auto center = message + int64(page) * 5;
+	if (message <= 0 || message > kMax || center < -1 || center > int64(kMax) + 2) {
+		return {};
+	}
+	return {
+		.first = int(std::max<int64>(1, center - 2)),
+		.last = int(std::min<int64>(kMax, center + 2)),
+		.previous = (center > 3),
+		.next = (center + 2 < kMax),
+	};
 }
 
 bool FeedUnread::record(

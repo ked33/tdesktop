@@ -1113,3 +1113,6 @@ restoreWindowsOfferClose: IconButton(dialogsCancelSearchInPeer) {
 	rippleAreaPosition: point(0px, 1px);
 	rippleAreaSize: 28px;
 }
+
+channelFeedActionSkip: 8px;
+channelFeedWebSize: size(560px, 480px);

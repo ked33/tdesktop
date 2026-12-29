@@ -6141,9 +6141,13 @@ void Message::validateFromNameText(PeerData *from) const {
 	const auto version = from->nameVersion();
 	if (_fromNameVersion < version || GetEnhancedBool("screenshot_mode") != _previousMode) {
 		_fromNameVersion = version;
+		const auto peer = history()->peer;
+		const auto group = delegate()->elementChannelFeed()
+			&& peer->isMegagroup()
+			&& peer.get() != from;
 		_fromName.setText(
 			st::msgNameStyle,
-			from->name(),
+			group ? peer->name() + u" · "_q + from->name() : from->name(),
 			Ui::NameTextOptions());
 	}
 	if (from->isPremium()

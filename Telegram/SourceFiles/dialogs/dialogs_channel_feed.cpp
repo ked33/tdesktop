@@ -1,6 +1,7 @@
 #include "dialogs/dialogs_channel_feed.h"
 
 #include "api/api_channel_feed.h"
+#include "dialogs/dialogs_channel_feed_preview.h"
 #include "core/enhanced_settings.h"
 #include "core/ui_integration.h"
 #include "data/data_channel.h"
@@ -30,6 +31,7 @@
 #include "window/window_session_controller.h"
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
+#include "styles/style_dialogs.h"
 #include "styles/style_info.h"
 #include "styles/style_menu_icons.h"
 #include "styles/style_widgets.h"
@@ -39,6 +41,8 @@ namespace {
 
 using Tabs = Info::Profile::TabsStrip;
 
+constexpr auto kUnloadDelay = crl::time(120);
+
 class FeedMemento;
 
 class FeedWidget final
@@ -47,7 +51,9 @@ class FeedWidget final
 public:
 	FeedWidget(
 		QWidget *parent,
-		not_null<Window::SessionController*> controller);
+		not_null<Window::SessionController*> controller,
+		std::optional<Api::FeedSource> preview,
+		int message);
 
 	void restore(not_null<FeedMemento*> memento);
 	bool hasTopBarShadow() const override {
@@ -129,6 +135,9 @@ public:
 	}
 	bool listElementShownUnread(
 			not_null<const HistoryView::Element*> view) override {
+		if (_feed.preview()) {
+			return false;
+		}
 		const auto item = view->data();
 		const auto history = _settings->joined(item->history()->peer->id);
 		return history && item->unread(history);
@@ -235,6 +244,7 @@ private:
 		}
 	}
 
+	void updateAction();
 	void showMenu();
 	void confirmRead();
 	bool canOpen(FullMsgId id);
@@ -252,9 +262,12 @@ private:
 	const std::shared_ptr<Api::ChannelFeedSettings> _settings;
 	const std::shared_ptr<Ui::ChatTheme> _theme;
 	Api::ChannelFeed _feed;
+	const int _message;
+	base::Timer _unload;
 	Ui::RpWidget *_topBar = nullptr;
 	Ui::PlainShadow *_topBarShadow = nullptr;
 	Ui::IconButton *_menuToggle = nullptr;
+	Ui::LinkButton *_action = nullptr;
 	Ui::JumpDownButton *_down = nullptr;
 	Tabs *_tabs = nullptr;
 	std::unique_ptr<Ui::ElasticScroll> _scroll;
@@ -283,7 +296,7 @@ public:
 			|| !EnhancedSettings::ChannelFeedEnabled()) {
 			return nullptr;
 		}
-		auto result = object_ptr<FeedWidget>(parent, controller);
+		auto result = object_ptr<FeedWidget>(parent, controller, preview, message);
 		result->setGeometry(geometry);
 		result->restore(this);
 		return result;
@@ -295,6 +308,8 @@ public:
 		});
 	}
 
+	std::optional<Api::FeedSource> preview;
+	int message = 0;
 	QString category;
 	HistoryView::ListMemento list{ Data::MaxMessagePosition };
 
@@ -302,15 +317,29 @@ public:
 
 FeedWidget::FeedWidget(
 	QWidget *parent,
-	not_null<Window::SessionController*> controller)
+	not_null<Window::SessionController*> controller,
+	std::optional<Api::FeedSource> preview,
+	int message)
 : Window::SectionWidget(parent, controller)
 , WindowListDelegate(controller)
 , _settings(controller->session().channelFeedSettings())
 , _theme(controller->defaultChatTheme())
-, _feed(_settings)
+, _feed(_settings, std::move(preview))
+, _message(message)
+, _unload([=] {
+	if (_inner && !_closing) {
+		const auto top = _scroll->scrollTop();
+		const auto height = _scroll->height();
+		session().data().unloadHeavyViewParts(
+			_inner.data(),
+			top - height,
+			top + 2 * height);
+	}
+})
 , _topBar(Ui::CreateChild<Ui::RpWidget>(this))
 , _topBarShadow(Ui::CreateChild<Ui::PlainShadow>(this))
 , _menuToggle(Ui::CreateChild<Ui::IconButton>(_topBar, st::topBarMenuToggle))
+, _action(Ui::CreateChild<Ui::LinkButton>(_topBar, QString()))
 , _down(Ui::CreateChild<Ui::JumpDownButton>(this, st::historyToDown))
 , _scroll(std::make_unique<Ui::ElasticScroll>(
 	this,
@@ -320,16 +349,29 @@ FeedWidget::FeedWidget(
 	const auto back = Ui::CreateChild<Ui::IconButton>(_topBar, st::historyTopBarBack);
 	back->setClickedCallback([=] { controller->showBackFromStack(); });
 	_menuToggle->setClickedCallback([=] { showMenu(); });
+	updateAction();
+	_action->setClickedCallback([=] {
+		if (const auto source = _feed.preview()) {
+			if (!_settings->sources.contains(source->id)) {
+				AddPreview(controller, source->id);
+			}
+		} else {
+			ShowPreviewInput(controller);
+		}
+	});
 	_down->setClickedCallback([=] { latest(); });
 	_topBar->paintRequest() | rpl::on_next([=](QRect clip) {
 		auto p = QPainter(_topBar);
 		p.fillRect(clip, st::topBarBg);
-		const auto title = tr::lng_channel_feed(tr::now) + (_unread
-			? u"  ·  "_q + QString::number(_unread)
-			: QString());
+		const auto source = _feed.preview();
+		const auto title = source
+			? source->title
+			: tr::lng_channel_feed(tr::now) + (_unread
+				? u"  ·  "_q + QString::number(_unread)
+				: QString());
 		const auto extra = _feed.loading() ? tr::lng_contacts_loading(tr::now) : _status;
 		const auto left = back->width();
-		const auto available = std::max(0, width() - left - _menuToggle->width());
+		const auto available = std::max(0, _action->x() - left - st::channelFeedActionSkip);
 		const auto height = st::semiboldFont->height;
 		const auto top = (st::topBarHeight - height
 			- (extra.isEmpty() ? 0 : st::normalFont->height)) / 2;
@@ -353,15 +395,19 @@ FeedWidget::FeedWidget(
 		}
 	}, lifetime());
 	session().data().historyUnloaded() | rpl::on_next([=](not_null<const History*> history) {
-		if (!_resume && !_feed.empty() && !isActiveWindow()
-			&& _selected.contains(history->peer->id)) {
+		if (!_resume && !_feed.empty() && _selected.contains(history->peer->id)) {
 			_resume = save();
 			_feed.stop();
+			crl::on_main(this, [=] {
+				if (_resume && isActiveWindow() && !_closing) {
+					reload(*base::take(_resume), true);
+				}
+			});
 		}
 	}, lifetime());
 	_settings->badge() | rpl::on_next([=](int unread) {
-		_unread = unread;
-		_down->setUnreadCount(unread);
+		_unread = _feed.preview() ? 0 : unread;
+		_down->setUnreadCount(_unread);
 		_topBar->update();
 	}, lifetime());
 	_settings->changes() | rpl::on_next([=] {
@@ -405,7 +451,7 @@ bool FeedWidget::canOpen(FullMsgId id) {
 }
 
 void FeedWidget::updateTabs() {
-	if (!EnhancedSettings::ChannelFeedCategoriesEnabled()) {
+	if (_feed.preview() || !EnhancedSettings::ChannelFeedCategoriesEnabled()) {
 		delete base::take(_tabs);
 		return;
 	}
@@ -440,6 +486,9 @@ void FeedWidget::updateTabs() {
 }
 
 std::set<PeerId> FeedWidget::selection() const {
+	if (const auto source = _feed.preview()) {
+		return { source->id };
+	}
 	auto result = std::set<PeerId>();
 	for (const auto &[id, source] : _settings->sources) {
 		if (_settings->selected(id)) {
@@ -450,8 +499,9 @@ std::set<PeerId> FeedWidget::selection() const {
 }
 
 void FeedWidget::applySettings() {
+	updateAction();
 	updateTabs();
-	if (_category != _settings->current || _selected != selection()) {
+	if (!_feed.preview() && (_category != _settings->current || _selected != selection())) {
 		latest();
 	} else if (_wide != _settings->wide) {
 		reload(save(), false);
@@ -460,17 +510,42 @@ void FeedWidget::applySettings() {
 	}
 }
 
+void FeedWidget::updateAction() {
+	const auto source = _feed.preview();
+	const auto saved = source && _settings->sources.contains(source->id);
+	_action->setText(!source
+		? tr::lng_channel_feed_preview(tr::now)
+		: saved
+		? tr::lng_channel_feed_duplicate(tr::now)
+		: tr::lng_channel_feed_save(tr::now));
+	_action->setDisabled(saved);
+}
+
 void FeedWidget::showMenu() {
 	_menu = base::make_unique_q<Ui::PopupMenu>(this, st::popupMenuWithIcons);
-	_menu->addAction(tr::lng_channel_feed_sources(tr::now), crl::guard(this, [=] {
-		ShowSettings(controller());
-	}), &st::menuIconSettings);
+	if (const auto source = _feed.preview()) {
+		if (!source->username.isEmpty()) {
+			const auto address = Api::FeedAddress{
+				.username = source->username,
+				.message = _message,
+			};
+			_menu->addAction(tr::lng_channel_feed_web(tr::now), crl::guard(this, [=] {
+				ShowWebPreview(controller(), address);
+			}));
+		}
+	} else {
+		_menu->addAction(tr::lng_channel_feed_sources(tr::now), crl::guard(this, [=] {
+			ShowSettings(controller());
+		}), &st::menuIconSettings);
+	}
 	_menu->addAction(tr::lng_channel_feed_refresh(tr::now), crl::guard(this, [=] {
 		refresh();
 	}));
-	_menu->addAction(tr::lng_channel_feed_read(tr::now), crl::guard(this, [=] {
-		confirmRead();
-	}), &st::menuIconMarkRead)->setEnabled(!_settings->markable().empty());
+	if (!_feed.preview()) {
+		_menu->addAction(tr::lng_channel_feed_read(tr::now), crl::guard(this, [=] {
+			confirmRead();
+		}), &st::menuIconMarkRead)->setEnabled(!_settings->markable().empty());
+	}
 	_menu->popup(_menuToggle->mapToGlobal(st::topBarMenuPosition));
 }
 
@@ -572,7 +647,7 @@ void FeedWidget::reload(HistoryView::ListMemento state, bool reset) {
 
 void FeedWidget::restore(not_null<FeedMemento*> memento) {
 	updateTabs();
-	reload((memento->category == _settings->current)
+	reload((_feed.preview() || memento->category == _settings->current)
 		? memento->list
 		: HistoryView::ListMemento(Data::MaxMessagePosition), true);
 }
@@ -581,6 +656,9 @@ bool FeedWidget::showInternal(
 		not_null<Window::SectionMemento*> memento,
 		const Window::SectionShow &params) {
 	if (const auto feed = dynamic_cast<FeedMemento*>(memento.get())) {
+		if (_feed.preview() || feed->preview) {
+			return false;
+		}
 		restore(feed);
 		return true;
 	}
@@ -589,6 +667,10 @@ bool FeedWidget::showInternal(
 
 std::shared_ptr<Window::SectionMemento> FeedWidget::createMemento() {
 	auto result = std::make_shared<FeedMemento>();
+	if (const auto source = _feed.preview()) {
+		result->preview = *source;
+		result->message = _message;
+	}
 	result->category = _category;
 	result->list = save();
 	return result;
@@ -639,6 +721,10 @@ void FeedWidget::updateControlsGeometry() {
 	_topBar->resize(width(), st::topBarHeight);
 	_topBar->raise();
 	_menuToggle->moveToRight(0, 0, width());
+	_action->moveToRight(
+		_menuToggle->width() + st::channelFeedActionSkip,
+		(st::topBarHeight - _action->height()) / 2,
+		width());
 	if (_tabs) {
 		_tabs->resizeToWidth(width());
 		_tabs->move(0, _topBar->height());
@@ -663,6 +749,9 @@ void FeedWidget::updateControlsGeometry() {
 void FeedWidget::updateInnerVisibleArea() {
 	const auto scrollTop = _scroll->scrollTop();
 	_inner->setVisibleTopBottom(scrollTop, scrollTop + _scroll->height());
+	if (!_unload.isActive()) {
+		_unload.callOnce(kUnloadDelay);
+	}
 	updateDown();
 }
 
@@ -681,6 +770,21 @@ void FeedWidget::paintEvent(QPaintEvent *e) {
 	}
 }
 
+}
+
+void ShowNativePreview(
+		not_null<Window::SessionController*> controller,
+		Api::FeedSource source,
+		Data::MessagePosition position,
+		int message) {
+	auto state = std::make_shared<FeedMemento>();
+	state->preview = std::move(source);
+	state->message = message;
+	if (message) {
+		state->list.setAroundPosition(position);
+		state->list.setScrollTopState({ .item = position });
+	}
+	controller->showSection(std::move(state));
 }
 
 void Show(not_null<Window::SessionController*> controller) {
