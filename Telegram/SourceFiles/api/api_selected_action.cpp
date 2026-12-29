@@ -185,17 +185,18 @@ SelectedActionPtr SelectedAction::Start(
 			++i;
 		}
 	}
+	const auto quiet = !show;
 	const auto parent = show && show->valid()
 		? show->toastParent().get()
 		: nullptr;
 	auto &weakDisplay = displays[parent];
 	auto display = weakDisplay.lock();
-	if (!display) {
+	if (!display && !quiet) {
 		display = std::make_shared<SelectedActionDisplay>(std::move(show));
 		weakDisplay = display;
 	}
 	auto result = SelectedActionPtr(new SelectedAction(
-		display, std::move(title), selected));
+		quiet ? nullptr : display, std::move(title), selected));
 	session->lifetime().add([weak = std::weak_ptr(result)] {
 		if (const auto strong = weak.lock()) {
 			strong->cancel();
@@ -255,6 +256,9 @@ void SelectedAction::complete(int id, const QString &error, bool silent) {
 }
 
 void SelectedAction::report(int id, const QString &error, bool silent) {
+	if (this->silent()) {
+		return;
+	}
 	const auto &batch = _batches[id];
 	LOG(("SelectedAction: operation=%1 title=%2 phase=%3 batch=%4 count=%5 context=%6 error=%7")
 		.arg(_id).arg(_title).arg(batch.stage).arg(id + 1)
@@ -267,6 +271,9 @@ void SelectedAction::report(int id, const QString &error, bool silent) {
 
 void SelectedAction::skip(int count, const QString &reason) {
 	_skipped += count;
+	if (silent()) {
+		return;
+	}
 	LOG(("SelectedAction: operation=%1 skipped=%2 reason=%3")
 		.arg(_id).arg(count).arg(reason));
 	refresh();
@@ -277,6 +284,9 @@ void SelectedAction::keepSources(int count) {
 		return;
 	}
 	_kept += count;
+	if (silent()) {
+		return;
+	}
 	LOG(("SelectedAction: operation=%1 kept=%2 "
 		"reason=No permission to delete source").arg(_id).arg(count));
 	refresh();
@@ -288,6 +298,9 @@ bool SelectedAction::failed() const {
 
 void SelectedAction::keepTemporaryCopies(int count) {
 	_temporaryKept += count;
+	if (silent()) {
+		return;
+	}
 	LOG(("SelectedAction: operation=%1 temporaryCopiesKept=%2")
 		.arg(_id).arg(count));
 	refresh();
@@ -317,6 +330,10 @@ void SelectedAction::tryFinish() {
 		_finishTimer.callOnce(1);
 		return;
 	}
+	if (silent()) {
+		cancel();
+		return;
+	}
 	_finished = true;
 	LOG(("SelectedAction: operation=%1 title=%2 finished "
 		"success=%3 failed=%4 skipped=%5 kept=%6 resultDuration=%7 "
@@ -342,6 +359,9 @@ void SelectedAction::cancel() {
 }
 
 void SelectedAction::refresh() {
+	if (silent()) {
+		return;
+	}
 	if (_finished) {
 		_refreshTimer.cancel();
 		render();

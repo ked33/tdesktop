@@ -5134,6 +5134,7 @@ void ApiWrap::sendMessage(
 		std::optional<MsgId> localMessageId,
 		Fn<void(bool)> finished,
 		bool commandOnly) {
+	const auto mergeError = message.mergeError;
 	const auto history = message.action.history;
 	const auto peer = history->peer;
 	const auto &textWithTags = message.textWithTags;
@@ -5171,7 +5172,7 @@ void ApiWrap::sendMessage(
 			history->clearCloudDraft(draftTopicRootId, draftMonoforumPeerId);
 		}
 		return;
-	} else if (Api::SendDice(message)) {
+	} else if (!mergeError && Api::SendDice(message)) {
 		report(true);
 		return;
 	}
@@ -5345,7 +5346,11 @@ void ApiWrap::sendMessage(
 					draftMonoforumPeerId,
 					Api::UnixtimeFromMsgId(response.outerMsgId));
 			}
-			if (isLast) {
+			if (mergeError
+				&& !Api::MergeSendConfirmed(result, { MTP_long(randomId) })) {
+				mergeError(0, u"CLIENT_RESPONSE_PARSE_FAILED"_q);
+				report(false);
+			} else if (isLast) {
 				report(true);
 			}
 		};
@@ -5356,7 +5361,7 @@ void ApiWrap::sendMessage(
 				lastMessage->destroy();
 			} else {
 				sendMessageFail(error, peer, randomId, newId);
-				if (!commandOnly && !action.options.scheduled
+				if (!commandOnly && !mergeError && !action.options.scheduled
 					&& !action.options.shortcutId
 					&& !action.replyTo.storyId) {
 					Core::App().materializeLocalDrafts();
@@ -5403,6 +5408,9 @@ void ApiWrap::sendMessage(
 					draftTopicRootId,
 					draftMonoforumPeerId,
 					Api::UnixtimeFromMsgId(response.outerMsgId));
+			}
+			if (mergeError) {
+				mergeError(error.code(), error.type());
 			}
 			report(false);
 		};
@@ -5463,7 +5471,10 @@ void ApiWrap::sendMessage(
 		isFirst = false;
 	}
 
-	finishForwarding(action, !commandOnly);
+	finishForwarding(action, !commandOnly && !mergeError);
+	if (mergeError && isFirst) {
+		report(false);
+	}
 }
 
 void ApiWrap::sendBotStart(

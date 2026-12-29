@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "api/api_merge_album_helpers.h"
+#include <algorithm>
 #include "base/integration.h"
 #include "tests/test_named_checks.hpp"
 #include "ui/effects/animations.h"
@@ -1517,39 +1518,41 @@ void QueryPasteOnCommand(not_null<Ui::InputField*> field) {
 		QString expected;
 	};
 	const auto cases = std::vector<Case>{
-		{ { u"更新"_q, u"更新"_q, u"更新"_q }, u"- 更新"_q },
-		{ { u"甲"_q, u"1"_q, u"甲"_q, u"1"_q }, u"- 甲\n- 1"_q },
+		{ { u"更新"_q, u"更新"_q, u"更新"_q }, u"更新"_q },
+		{ { u"甲"_q, u"1"_q, u"甲"_q, u"1"_q }, u"甲\n\n1"_q },
 		{ { u"👩‍👩‍👧"_q, u"👩‍👩‍👧"_q, u"👍🏽"_q, u"👍"_q },
-			u"- 👩‍👩‍👧\n- 👍🏽\n- 👍"_q },
-		{ { u"更新\n下载地址\n备用地址"_q, u"更新\n下载地址\n备用地址"_q },
-			u"- 更新\n下载地址\n备用地址"_q },
+			u"👩‍👩‍👧\n\n👍🏽\n\n👍"_q },
 		{ { u"甲\n乙\n\n丙\n丁"_q, u"甲\n乙"_q, u"丁\n丙"_q },
-			u"- 甲\n乙\n丙\n丁\n- 丁\n丙"_q },
-		{ { u"甲\n相同的正文行"_q, u"乙\n相同的正文行"_q },
-			u"- 甲\n相同的正文行\n- 乙\n相同的正文行"_q },
-		{ { u"  Test  A "_q, u"test A"_q, u"TES\u200BT A"_q, u"Test A!"_q },
-			u"- Test  A\n- Test A!"_q },
-		{ { u"- \u200B"_q, u"-"_q, u"\uFEFF"_q }, QString() },
-		{ { u"- - 已合并\n- \n- 已合并\n- #旅行"_q, u"已合并"_q },
-			u"- 已合并\n- #旅行"_q },
+			u"甲\n乙\n\n丙\n丁"_q },
+		{ { u"上海\n摄影日记\n\n高清原图"_q, u"北京\n摄影日记\n\n高清原图"_q },
+			u"上海\n摄影日记\n\n高清原图\n\n北京"_q },
+		{ { u"  Test  A "_q, u"test A"_q, u"TES\u200BT A"_q, u"Test A!"_q,
+			u"Ｔest A"_q, u"Test A！"_q },
+			u"Test  A\n\nTest A!\n\nＴest A\n\nTest A！"_q },
+		{ { u"- 上海\n\n\n\n• 北京"_q, u"上海"_q },
+			u"- 上海\n\n• 北京\n\n上海"_q },
 		{ { u"-\n补充说明"_q, u"-100"_q, u"---"_q },
-			u"- 补充说明\n- -100\n- ---"_q },
+			u"-\n补充说明\n\n-100\n\n---"_q },
 		{ { u"#风景"_q, u"#街拍"_q, u"#夜景"_q, u"#旅行"_q, u"#街拍"_q },
-			u"- #风景\n- #街拍\n- #夜景\n- #旅行"_q },
+			u"#风景\n\n#街拍\n\n#夜景\n\n#旅行"_q },
 		{ { u"@alice"_q, u"@alice"_q, u"#拍摄，第一天"_q, u"#拍摄，第二天"_q },
-			u"- @alice\n- #拍摄，第一天\n- #拍摄，第二天"_q },
+			u"@alice\n\n#拍摄，第一天\n\n#拍摄，第二天"_q },
 		{ { u"a@example.com"_q, u"b@example.com"_q },
-			u"- a@example.com\n- b@example.com"_q },
+			u"a@example.com\n\nb@example.com"_q },
 		{ { u"今日更新 #图片 https://example.com/A"_q,
 			u"今日更新 #视频 https://example.com/B"_q,
 			u"今日更新 #图片 https://example.com/A"_q },
-			u"- 今日更新\n#图片 https://example.com/A\n#视频 https://example.com/B"_q },
+			u"今日更新 #图片 https://example.com/A\n#视频 https://example.com/B"_q },
+		{ { u"今日更新 #图片 https://example.com/A"_q,
+			u"今日更新 #图片 https://example.com/B"_q,
+			u"今日更新 #视频 https://example.com/A"_q },
+			u"今日更新 #图片 https://example.com/A\nhttps://example.com/B\n#视频"_q },
 		{ { u"使用教程 https://example.com/A"_q, u"下载地址 https://example.com/A"_q },
-			u"- 使用教程 https://example.com/A\n- 下载地址 https://example.com/A"_q },
+			u"使用教程 https://example.com/A\n\n下载地址 https://example.com/A"_q },
 		{ { u"https://t.me/+AbC"_q, u"https://t.me/+abc"_q,
 			u"https://example.com/?a=A"_q, u"https://example.com/?a=a"_q,
 			u"https://EXAMPLE.COM/?a=A"_q },
-			u"- https://t.me/+AbC\n- https://t.me/+abc\n- https://example.com/?a=A\n- https://example.com/?a=a"_q },
+			u"https://t.me/+AbC\n\nhttps://t.me/+abc\n\nhttps://example.com/?a=A\n\nhttps://example.com/?a=a"_q },
 	};
 	for (const auto &[parts, expected] : cases) {
 		auto texts = std::vector<TextWithEntities>();
@@ -1583,10 +1586,10 @@ void QueryPasteOnCommand(not_null<Ui::InputField*> field) {
 	};
 	const auto result = Api::SummarizeMergeCaptions({ link(a), link(b), link(a) });
 	const auto expected = TextWithEntities{
-		u"- 🔗\n点击下载\n点击下载"_q,
+		u"🔗 点击下载\n点击下载"_q,
 		{
-			{ EntityType::CustomUrl, 5, 4, a },
-			{ EntityType::CustomUrl, 10, 4, b },
+			{ EntityType::CustomUrl, 3, 4, a },
+			{ EntityType::CustomUrl, 8, 4, b },
 		},
 	};
 	if (result != expected) {
@@ -1599,7 +1602,7 @@ void QueryPasteOnCommand(not_null<Ui::InputField*> field) {
 		};
 	};
 	const auto both = Api::SummarizeMergeCaptions({ embedded(a), embedded(b) });
-	if (both.text != u"- 请点击下载查看\n- 请点击下载查看"_q
+	if (both.text != u"请点击下载查看\n\n请点击下载查看"_q
 		|| both.entities.size() != 2
 		|| both.entities[0].data() != a
 		|| both.entities[1].data() != b) {
@@ -1614,15 +1617,21 @@ void QueryPasteOnCommand(not_null<Ui::InputField*> field) {
 		|| TextWithEntities{ chunks[0] }.append(chunks[1]) != longText) {
 		return u"link split across messages"_q;
 	}
-	const auto whole = Api::AlbumMerge::SplitText({
-		u"- 点击下载"_q,
-		{ { EntityType::CustomUrl, 2, 4, a } },
-	}, 4);
-	if (whole.size() != 1 || whole[0].text != u"点击下载"_q
-		|| whole[0].entities.size() != 1
-		|| whole[0].entities[0].offset() != 0
-		|| whole[0].entities[0].data() != a) {
-		return u"long link left an empty bullet"_q;
+	const auto rich = Api::DedupeMergeText({
+		u"上海\n上海\n摄影👋\n点击下载"_q,
+		{
+			{ EntityType::Bold, 6, 2 },
+			{ EntityType::CustomUrl, 11, 4, a },
+		},
+	});
+	if (rich != TextWithEntities{
+			u"上海\n摄影👋\n点击下载"_q,
+			{
+				{ EntityType::Bold, 3, 2 },
+				{ EntityType::CustomUrl, 8, 4, a },
+			},
+		}) {
+		return u"rich text changed after removing a line"_q;
 	}
 	const auto emoji = Api::AlbumMerge::SplitText(
 		TextWithEntities::Simple(u"abc👍🏽"_q),
@@ -1633,75 +1642,376 @@ void QueryPasteOnCommand(not_null<Ui::InputField*> field) {
 	return {};
 }
 
+[[nodiscard]] Api::AlbumMerge::Item MergePhoto(
+		uint64 id,
+		QString caption = QString(),
+		int source = -1) {
+	return {
+		.kind = Api::MergeAlbumKind::PhotoVideo,
+		.photoId = id,
+		.source = source,
+		.text = TextWithEntities::Simple(caption),
+	};
+}
+
 [[nodiscard]] QString CheckMergedMedia() {
 	using namespace Api::AlbumMerge;
 	using Kind = Api::MergeAlbumKind;
-	const auto photo = [](
-			uint64 id,
-			QString text = QString(),
-			int source = -1) {
-		return Item{
-			.kind = Kind::PhotoVideo,
-			.photoId = id,
-			.source = source,
-			.text = TextWithEntities::Simple(text),
-		};
-	};
-	const auto video = Item{ .kind = Kind::PhotoVideo, .videoId = 1 };
-	const auto text = Item{ .text = TextWithEntities::Simple(u"文字"_q) };
-	const auto file = Item{ .kind = Kind::File, .videoId = 1 };
-	const auto music = Item{ .kind = Kind::Music, .videoId = 1 };
+	const auto video = Item{ .kind = Kind::PhotoVideo, .documentId = 1 };
+	const auto file = Item{ .kind = Kind::File, .documentId = 1 };
+	const auto music = Item{ .kind = Kind::Music, .documentId = 1 };
 	const auto mixed = Prepare({
-		photo(1, u"原图"_q), video, photo(1, u"高清"_q), video, photo(2),
-		photo(0), photo(0), file, file, music, music,
+		MergePhoto(1, u"原图"_q), video, MergePhoto(1, u"高清"_q), video,
+		MergePhoto(2), MergePhoto(0), MergePhoto(0), file, file, music, music,
 	}, 10, 1024);
-	if (mixed.size() != 3
-		|| mixed[0].media != std::vector<int>{ 0, 1, 4, 5, 6 }
-		|| mixed[0].sources != std::vector<int>{ 0, 1, 2, 3, 4, 5, 6 }
-		|| mixed[0].caption.text != u"- 原图\n- 高清"_q
-		|| mixed[1].media.size() != 2
-		|| mixed[2].media.size() != 2) {
+	if (mixed.parts.size() != 3
+		|| mixed.parts[0].media != std::vector<int>{ 0, 1, 4, 5, 6 }
+		|| mixed.parts[0].text.text != u"原图\n\n高清"_q
+		|| mixed.parts[1].media != std::vector<int>{ 7 }
+		|| mixed.parts[2].media != std::vector<int>{ 9 }
+		|| mixed.sources.size() != 11
+		|| mixed.duplicates != 4) {
 		return u"media identity or source mapping mismatch"_q;
 	}
-	const auto single = Prepare({
-		photo(1, u"原图"_q), photo(1, u"原图"_q), photo(1, u"高清"_q),
-	}, 10, 4);
-	if (single.size() != 1 || single[0].media.size() != 1
-		|| single[0].sources.size() != 3 || !single[0].caption.empty()
-		|| single[0].overflow.size() != 1
-		|| single[0].overflow[0].text != u"- 原图\n- 高清"_q) {
-		return u"single item or caption overflow lost"_q;
+	auto input = std::vector<Item>();
+	for (auto id = 1; id <= 5; ++id) {
+		const auto item = Item{
+			.kind = id == 5 ? Kind::Music : Kind::File,
+			.documentId = uint64(id),
+		};
+		input.push_back(item);
+		input.push_back(item);
+	}
+	const auto files = Prepare(input, 10, 1024);
+	if (files.media != 5 || files.duplicates != 5 || files.parts.size() != 2
+		|| files.parts[0].media != std::vector<int>{ 0, 2, 4, 6 }
+		|| files.parts[1].media != std::vector<int>{ 8 }) {
+		return u"file photos, videos, PDF, archive or song duplicated"_q;
+	}
+	auto zero = MergePhoto(0);
+	zero.message = 1;
+	auto other = zero;
+	other.peer = 2;
+	const auto partial = Prepare({ zero, zero, {}, {}, {}, other }, 10, 1024);
+	if (partial.sources != std::vector<int>{ 0, 5 }
+		|| partial.skipped != 3 || partial.parts.size() != 1
+		|| !partial.parts[0].text.empty()
+		|| partial.parts[0].media != std::vector<int>{ 0, 5 }) {
+		return u"message identity, skips or partial selection changed"_q;
+	}
+	auto first = video;
+	first.link = u"https://example.com/first"_q;
+	first.text.text = u"上海"_q;
+	auto second = video;
+	second.link = u"https://example.com/second"_q;
+	second.text.text = u"北京"_q;
+	const auto linked = Prepare({ first, second, first }, 10, 1024);
+	if (linked.parts.size() != 1 || linked.media != 1
+		|| linked.parts[0].text.text != u"上海\n\n北京\n\n原消息1, 原消息2"_q
+		|| linked.parts[0].text.entities.size() != 2
+		|| linked.parts[0].text.entities[0].data() != first.link
+		|| linked.parts[0].text.entities[1].data() != second.link) {
+		return u"lost unique caption or source links"_q;
+	}
+	const auto text = Item{ .text = TextWithEntities::Simple(u"文字"_q) };
+	if (!Prepare({ text, Item() }, 10, 1024).parts.empty()) {
+		return u"no media should produce no groups"_q;
+	}
+	return {};
+}
+
+[[nodiscard]] QString CheckMergePacking() {
+	using namespace Api::AlbumMerge;
+	auto input = std::vector<Item>();
+	for (auto i = 0; i < 30; ++i) {
+		const auto album = i < 9 ? 0 : i < 19 ? 9 : i < 29 ? 19 : -1;
+		input.push_back(MergePhoto(i + 1, {}, album));
+	}
+	input[9].text.text = u"第二册"_q;
+	input[19].text.text = u"第三册"_q;
+	const auto packed = Prepare(input, 10, 1024);
+	if (packed.parts.size() != 3
+		|| packed.parts[0].text.text != u"第二册"_q
+		|| packed.parts[1].text.text != u"第三册"_q
+		|| !packed.parts[2].text.empty()) {
+		return u"9+10+10+1 changed caption ownership"_q;
+	}
+	for (auto g = 0; g < 3; ++g) {
+		const auto &part = packed.parts[g];
+		if (part.media.size() != 10) {
+			return u"9+10+10+1 did not fill three albums"_q;
+		}
+		for (auto j = 0; j < 10; ++j) {
+			if (part.media[j] != 10 * g + j) {
+				return u"album crossing reordered or dropped a photo"_q;
+			}
+		}
+	}
+	input.resize(20);
+	input.push_back(MergePhoto(1, u"暑假旅行"_q, 20));
+	input.push_back(MergePhoto(11, {}, 20));
+	const auto repeated = Prepare(input, 10, 1024);
+	if (repeated.parts.size() != 3 || repeated.media != 20
+		|| !repeated.parts[2].media.empty()
+		|| repeated.parts[2].text.text != u"暑假旅行"_q) {
+		return u"fully repeated album lost its final text"_q;
+	}
+	input.resize(10);
+	input[9].text = {};
+	input.push_back(MergePhoto(1, u"四季"_q, 10));
+	for (auto i = 11; i <= 13; ++i) {
+		input.push_back(MergePhoto(i, {}, 10));
+	}
+	const auto seasons = Prepare(input, 10, 1024);
+	if (seasons.parts.size() != 2 || !seasons.parts[0].text.empty()
+		|| seasons.parts[1].media != std::vector<int>{ 11, 12, 13 }
+		|| seasons.parts[1].text.text != u"四季"_q) {
+		return u"caption did not follow first newly included photo"_q;
+	}
+	input.resize(10);
+	input[0].text.text = u"上海\n摄影日记\n\n高清原图"_q;
+	input.push_back(Item{ .text = TextWithEntities::Simple(u"周末出游"_q) });
+	input.push_back(MergePhoto(11, u"北京\n摄影日记\n\n高清原图"_q));
+	const auto split = Prepare(input, 10, 1024);
+	if (split.parts.size() != 2
+		|| split.parts[0].text != input[0].text
+		|| split.parts[1].text.text != u"周末出游\n\n北京"_q) {
+		return u"nearest text or global caption deduplication failed"_q;
+	}
+	return {};
+}
+
+[[nodiscard]] QString CheckMergeLimits() {
+	using namespace Api::AlbumMerge;
+	for (const auto size : { 999, 1000, 1001 }) {
+		const auto result = Prepare({ MergePhoto(1, QString(size, u'甲')) }, 10, 1000);
+		if (result.parts.size() != (size == 1001 ? 2 : 1)
+			|| result.parts[0].text.text.size() != std::min(size, 1000)
+			|| (size == 1001 && result.parts[1].text.text != u"甲"_q)) {
+			return u"caption limit changed"_q;
+		}
+	}
+	const auto first = QString(600, u'a') + u"\n\n"_q + QString(300, u'b');
+	const auto last = QString(500, u'c');
+	const auto large = Prepare({
+		MergePhoto(1, first + u"\n\n"_q + last),
+	}, 10, 1000);
+	if (large.parts.size() != 2 || large.parts[0].text.text != first
+		|| large.parts[1].text.text != last) {
+		return u"caption did not break at a paragraph"_q;
+	}
+	for (const auto size : { 4095, 4096, 4097 }) {
+		const auto chunks = SplitText(TextWithEntities::Simple(QString(size, u'甲')));
+		if (chunks.size() != (size == 4097 ? 2 : 1)
+			|| chunks[0].text.size() != std::min(size, 4096)) {
+			return u"standalone message limit changed"_q;
+		}
+	}
+	const auto family = u"👨‍👩‍👧‍👦"_q;
+	const auto parts = SplitText(TextWithEntities::Simple(
+		QString(4095, u'x') + family));
+	if (parts.size() != 2 || parts[1].text != family) {
+		return u"family emoji cut"_q;
+	}
+	const auto comment = TextWithEntities::Simple(u"周末出游"_q);
+	const auto paid = Prepare({
+		MergePhoto(1, u"周末出游\n上海\n\n北京"_q),
+		MergePhoto(1), MergePhoto(1),
+	}, 10, 3, comment);
+	if (paid.parts.size() != 3 || paid.paidMessages() != 3
+		|| paid.parts[0].text != comment || paid.parts[1].text.text != u"上海"_q
+		|| paid.parts[2].text.text != u"北京"_q) {
+		return u"comment priority or paid count changed"_q;
+	}
+	return {};
+}
+
+[[nodiscard]] QString CheckMergeVolumes() {
+	using namespace Api::AlbumMerge;
+	using Kind = Api::MergeAlbumKind;
+	for (const auto count : { 101, 300, 1000 }) {
+		auto input = std::vector<Item>();
+		const auto unique = (count == 300) ? 220 : count;
+		for (auto i = 0; i < count; ++i) {
+			auto &photo = input.emplace_back(MergePhoto((i % unique) + 1));
+			photo.peer = 1 + i / 100;
+			photo.message = 1 + i % 100;
+		}
+		const auto plan = Prepare(input, 10, 1024);
+		if (plan.media != unique || plan.duplicates != count - unique
+			|| int(plan.parts.size()) != (unique + 9) / 10
+			|| int(plan.sources.size()) != count
+			|| plan.paidMessages() != unique) {
+			return u"large selection had incorrect counts"_q;
+		}
+		for (auto target = 0; target != 2; ++target) {
+			auto delivery = Delivery(int(plan.parts.size()));
+			auto position = 0;
+			for (auto g = 0; g < int(plan.parts.size()); ++g) {
+				if (delivery.next(plan) != g
+					|| int(plan.parts[g].media.size()) != std::min(10, unique - position)) {
+					return u"incorrect outbound album size or order"_q;
+				}
+				for (const auto i : plan.parts[g].media) {
+					if (i != position || input[i].photoId != uint64(position + 1)) {
+						return u"lost or repeated media in large selection"_q;
+					}
+					++position;
+				}
+				delivery.complete(g, Outcome::Sent, 0, 0);
+			}
+			if (!delivery.ready() || position != unique || delivery.next(plan) >= 0) {
+				return u"target incomplete or sent twice"_q;
+			}
+		}
+	}
+	auto items = std::vector<Item>();
+	for (auto i = 0; i < 991; ++i) {
+		items.push_back({
+			.kind = Kind::PhotoVideo,
+			.documentId = 1,
+			.message = i + 1,
+			.source = (i < 990) ? i - i % 10 : -1,
+		});
+	}
+	for (auto i = 1; i <= 9; ++i) {
+		items.push_back(MergePhoto(i));
+	}
+	const auto many = Prepare(items, 10, 1024);
+	if (many.parts.size() != 1 || many.sources.size() != 1000
+		|| many.duplicates != 990 || many.paidMessages() != 10
+		|| many.parts[0].media != std::vector<int>{
+			0, 991, 992, 993, 994, 995, 996, 997, 998, 999 }) {
+		return u"991 video copies and 9 photos should fill one album"_q;
+	}
+	items.erase(items.begin() + 2, items.begin() + 991);
+	const auto single = Prepare(items, 10, 1024);
+	items.front().documentId = 2;
+	const auto two = Prepare(items, 10, 1024);
+	if (single.parts.size() != 1 || single.paidMessages() != 10
+		|| two.parts.size() != 2 || two.paidMessages() != 11) {
+		return u"slow mode or payment count used the raw selection"_q;
+	}
+	return {};
+}
+
+[[nodiscard]] QString CheckMergeDelivery() {
+	using namespace Api::AlbumMerge;
+	auto targets = std::vector<Target>();
+	if (!AddTarget(targets, { 1 }) || !AddTarget(targets, { 2, 1 })
+		|| !AddTarget(targets, { 2, 2 }) || AddTarget(targets, { 2, 1 })
+		|| targets.size() != 3 || !AddTarget(targets, { 2, 1, 1 })) {
+		return u"thread destinations collapsed or repeated"_q;
 	}
 	auto input = std::vector<Item>();
-	for (auto i = 1; i <= 9; ++i) {
-		input.push_back(photo(i));
+	for (auto i = 1; i <= 20; ++i) {
+		input.push_back(MergePhoto(i));
 	}
-	input.push_back(photo(1));
-	input.push_back(photo(10, u"拆分相册"_q, 10));
-	input.push_back(photo(11, {}, 10));
-	input.push_back(text);
-	input.push_back(photo(1, u"重复相册"_q, 13));
-	input.push_back(photo(11, {}, 13));
-	const auto split = Prepare(input, 10, 1024);
-	if (split.size() != 2 || split[0].media.size() != 10
-		|| split[0].media.back() != 10
-		|| split[1].media != std::vector<int>{ 11 }
-		|| split[0].caption.text != u"- 文字\n- 重复相册"_q
-		|| split[1].caption.text != u"- 拆分相册"_q
-		|| split[0].sources.size() + split[1].sources.size() != input.size()) {
-		return u"split album or nearest duplicate mapping mismatch"_q;
+	const auto plan = Prepare(input, 10, 1024);
+	auto li = Delivery(2);
+	auto wang = Delivery(2);
+	for (auto i = 0; i != 2; ++i) {
+		if (li.next(plan) != i || li.next(plan) >= 0 || wang.next(plan) != i) {
+			return u"overlapping album dispatch"_q;
+		}
+		li.complete(i, Outcome::Sent, 0, 0);
+		wang.complete(i, i ? Outcome::Failed : Outcome::Sent, 0, 0);
 	}
-	const auto adjacent = Prepare({
-		photo(1, u"前一组"_q), photo(2), photo(1, u"后一组"_q, 2),
-		photo(3, {}, 2), photo(4, {}, 2),
-	}, 2, 1024);
-	if (adjacent.size() != 2
-		|| adjacent[0].caption.text != u"- 前一组"_q
-		|| adjacent[1].caption.text != u"- 后一组"_q) {
-		return u"mixed duplicate album lost its caption"_q;
+	if (!li.ready() || wang.ready() || li.retry() || li.next(plan) >= 0
+		|| wang.next(plan) >= 0 || !wang.retry() || wang.next(plan) != 1) {
+		return u"retry target or cleanup gate incorrect"_q;
 	}
-	if (!Prepare({ text, Item() }, 10, 1024).empty()) {
-		return u"no media should produce no groups"_q;
+	wang.complete(1, Outcome::Sent, 0, 0);
+	if (!wang.ready() || wang.next(plan) >= 0) {
+		return u"partial delivery did not recover"_q;
+	}
+	const auto retry = Prepare({
+		MergePhoto(1, u"照片\n\n"_q + QString(4096, u'a') + u"\n\n说明"_q),
+		MergePhoto(2), MergePhoto(1, u"暑假旅行"_q, 2), MergePhoto(2, {}, 2),
+	}, 10, 2, TextWithEntities::Simple(u"评论"_q));
+	if (retry.parts.size() != 5 || retry.parts[4].text.text != u"暑假旅行"_q) {
+		return u"missing comment, overflow or trailing message"_q;
+	}
+	auto blocked = Delivery(5);
+	for (const auto i : { 0, 1, 4 }) {
+		if (blocked.next(retry) != i) {
+			return u"failed album did not hold back its own overflow"_q;
+		}
+		blocked.complete(i, i == 1 ? Outcome::Failed : Outcome::Sent, 0, 0);
+	}
+	if (blocked.next(retry) >= 0 || blocked.ready() || !blocked.retry()) {
+		return u"failed album did not wait for retry"_q;
+	}
+	for (const auto i : { 1, 2, 3 }) {
+		if (blocked.next(retry) != i) {
+			return u"retry did not send the album before its overflow"_q;
+		}
+		blocked.complete(i, Outcome::Sent, 0, 0);
+	}
+	if (blocked.next(retry) >= 0 || !blocked.ready()) {
+		return u"album retry repeated an unrelated message"_q;
+	}
+	for (const auto missing : { 0, 3, 4 }) {
+		auto delivery = Delivery(5);
+		for (auto i = 0; i != 5; ++i) {
+			if (delivery.next(retry) != i) {
+				return u"unexpected text dispatch order"_q;
+			}
+			delivery.complete(i, i == missing ? Outcome::Failed : Outcome::Sent, 0, 0);
+		}
+		if (delivery.ready() || !delivery.retry() || delivery.next(retry) != missing) {
+			return u"retry did not isolate missing text"_q;
+		}
+		delivery.complete(missing, Outcome::Sent, 0, 0);
+		if (!delivery.ready() || delivery.next(retry) >= 0) {
+			return u"already sent parts repeated after text retry"_q;
+		}
+	}
+	return {};
+}
+
+[[nodiscard]] QString CheckMergeRecovery() {
+	using namespace Api::AlbumMerge;
+	if (Recover(true, false, true, false, false) != Recovery::Refresh
+		|| Recover(true, false, true, true, false) != Recovery::Copy
+		|| Recover(false, true, false, false, false) != Recovery::Copy
+		|| Recover(true, false, true, true, true) != Recovery::Stop
+		|| Recover(false, false, true, false, false) != Recovery::Stop) {
+		return u"recovery path repeated or retried unrelated errors"_q;
+	}
+	const auto plan = Prepare({ MergePhoto(1), MergePhoto(2) }, 10, 1024);
+	for (const auto left : { 0, 1 }) {
+		auto delivery = Delivery(1);
+		if (delivery.next(plan) != 0) {
+			return u"missing primary request"_q;
+		}
+		delivery.complete(0, Outcome::Sent, 2, left);
+		if (delivery.copies != 2 || delivery.remaining != left
+			|| delivery.ready() != !left || delivery.retry() || delivery.next(plan) >= 0) {
+			return u"temporary cleanup error repeated a confirmed album"_q;
+		}
+	}
+	auto silent = Delivery(1);
+	if (silent.next(plan) != 0) {
+		return u"missing request before silent failure"_q;
+	}
+	silent.complete(0, Outcome::Silent, 1, 1);
+	if (silent.ready() || silent.retry() || silent.next(plan) >= 0
+		|| silent.remaining != 1) {
+		return u"silent failure retried or lost a temporary copy"_q;
+	}
+	auto unknown = Delivery(1);
+	if (unknown.next(plan) != 0) {
+		return u"missing initial request"_q;
+	}
+	unknown.complete(0, Outcome::Unknown, 0, 0);
+	if (unknown.ready() || unknown.next(plan) >= 0
+		|| !unknown.retry() || unknown.next(plan) != 0) {
+		return u"unknown outcome retried without confirmation"_q;
+	}
+	unknown.complete(0, Outcome::Sent, 0, 0);
+	if (unknown.ready() || unknown.next(plan) >= 0) {
+		return u"uncertain original must remain protected after manual resend"_q;
 	}
 	return {};
 }
@@ -1711,6 +2021,11 @@ void QueryPasteOnCommand(not_null<Ui::InputField*> field) {
 		{ "merge.captions", CheckMergedCaptions },
 		{ "merge.links", CheckMergedLinks },
 		{ "merge.media", CheckMergedMedia },
+		{ "merge.packing", CheckMergePacking },
+		{ "merge.limits", CheckMergeLimits },
+		{ "merge.volumes", CheckMergeVolumes },
+		{ "merge.delivery", CheckMergeDelivery },
+		{ "merge.recovery", CheckMergeRecovery },
 		{ "entities.known-bare-domain", CheckKnownBareDomain },
 		{ "entities.cyrillic-domain", CheckCyrillicDomain },
 		{ "entities.unknown-bare-suffix", CheckUnknownBareSuffix },

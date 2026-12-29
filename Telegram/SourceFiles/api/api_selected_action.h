@@ -66,6 +66,9 @@ public:
 	void afterRequests(Fn<void()> callback);
 	void cancel();
 	[[nodiscard]] bool failed() const;
+	[[nodiscard]] bool silent() const { return !_display; }
+	[[nodiscard]] int unconfirmed() const { return _failed + _skipped; }
+	[[nodiscard]] int retained() const { return _kept; }
 
 private:
 	friend class SelectedActionBatch;

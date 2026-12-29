@@ -85,6 +85,7 @@ struct MessageToSend {
 	SendAction action;
 	TextWithTags textWithTags;
 	Data::WebPageDraft webPage;
+	Fn<void(int, const QString &)> mergeError;
 };
 
 struct RemoteFileInfo {

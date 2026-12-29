@@ -25,18 +25,24 @@ namespace Api {
 
 inline constexpr auto kMergeAlbumToastDuration = crl::time(4000);
 
-struct MergeAlbumCounts {
-	int media = 0;
-	int groups = 0;
-	int texts = 0;
+struct MergeAlbumPlan {
+	MessageIdsList ids;
+	std::vector<AlbumMerge::Item> input;
+	AlbumMerge::Plan content;
 };
 
 struct MergeAlbumResult {
-	int albumCount = 0;
-	int sentMedia = 0;
-	int skipped = 0;
-	QString error;
-	MessageIdsList sentSourceIds;
+	int targets = 0;
+	int copies = 0;
+	int remaining = 0;
+	int retained = 0;
+	int cleanupFailed = 0;
+	int text = 0;
+	int group = 0;
+	QString destination;
+	bool unknown = false;
+	bool preserved = false;
+	Fn<void()> retry;
 };
 
 class SourceLinkTracker final
@@ -50,8 +56,7 @@ public:
 		SendAction action,
 		const MessageIdsList &sources,
 		const QVector<MTPlong> &randomIds,
-		const MTPUpdates &updates,
-		bool merged = false);
+		const MTPUpdates &updates);
 	void finish(bool deleteSources = true);
 
 private:
@@ -68,7 +73,6 @@ private:
 	base::flat_set<FullMsgId> _copied;
 	base::flat_set<FullMsgId> _deleted;
 	std::vector<Target> _targets;
-	bool _merged = false;
 
 };
 
@@ -83,15 +87,20 @@ private:
 	const std::vector<PeerId> &sourcePeers,
 	int maxItems = 10);
 
-[[nodiscard]] MergeAlbumCounts CountMergedAlbums(
-	const std::vector<not_null<HistoryItem*>> &items);
 [[nodiscard]] QString SourceMessageLink(not_null<HistoryItem*> item);
-
-void SendMergedAlbums(
-	SendAction action,
+[[nodiscard]] std::shared_ptr<const MergeAlbumPlan> PrepareMergedAlbums(
 	const std::vector<not_null<HistoryItem*>> &items,
-	Fn<void(MergeAlbumResult)> done,
-	std::shared_ptr<SourceLinkTracker> sourceLinks = nullptr);
+	const TextWithTags &comment,
+	bool sourceLinks);
+
+[[nodiscard]] bool MergeSendConfirmed(
+	const MTPUpdates &updates,
+	const QVector<MTPlong> &randomIds);
+
+[[nodiscard]] bool SendMergedAlbums(
+	std::vector<SendAction> targets,
+	std::shared_ptr<const MergeAlbumPlan> plan,
+	Fn<void(MergeAlbumResult)> done);
 
 void CleanupMergedSources(
 	not_null<Main::Session*> session,

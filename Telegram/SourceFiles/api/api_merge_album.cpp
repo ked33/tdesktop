@@ -13,7 +13,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_sending.h"
 #include "api/api_text_entities.h"
 #include "apiwrap.h"
-#include "base/debug_log.h"
 #include "base/flat_set.h"
 #include "base/random.h"
 #include "base/unixtime.h"
@@ -25,6 +24,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_forum_topic.h"
 #include "data/data_peer.h"
 #include "data/data_file_origin.h"
+#include "data/data_groups.h"
 #include "data/data_histories.h"
 #include "data/data_photo.h"
 #include "data/data_session.h"
@@ -46,6 +46,37 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace Api {
 namespace {
 
+using AlbumMerge::Outcome;
+
+[[nodiscard]] Outcome Failure(int code, const QString &type) {
+	if (code == 406) {
+		return Outcome::Silent;
+	}
+	const auto unknown = code < 0
+		|| code >= 500
+		|| type == u"RANDOM_ID_DUPLICATE"_q
+		|| type.contains(u"TIMEOUT"_q)
+		|| type == u"CLIENT_RESPONSE_PARSE_FAILED"_q
+		|| type == u"CLIENT_COPY_MESSAGE_ID_MISSING"_q;
+	return unknown ? Outcome::Unknown : Outcome::Failed;
+}
+
+[[nodiscard]] bool CanCleanup(
+		not_null<HistoryItem*> item,
+		TimeId now,
+		bool includeBotChats) {
+	if (!item->isRegular() || !item->canDelete()) {
+		return false;
+	}
+	const auto peer = item->history()->peer;
+	const auto user = peer->asUser();
+	return peer->isChannel()
+		|| peer->isSelf()
+		|| (includeBotChats && user && user->isBot()
+			&& !user->isSupport() && !user->isInaccessible())
+		|| item->canDeleteForEveryone(now);
+}
+
 struct MergeAlbumMedia {
 	PhotoData *photo = nullptr;
 	DocumentData *document = nullptr;
@@ -55,17 +86,9 @@ struct MergeAlbumMedia {
 
 struct MergeSendRequest {
 	MergeAlbumMedia media;
-	not_null<HistoryItem*> localItem;
 	FullMsgId localId;
 	uint64 randomId = 0;
 	TextWithEntities caption;
-};
-
-struct MergeRefreshItem {
-	PhotoData *photo = nullptr;
-	DocumentData *document = nullptr;
-	Data::FileOrigin origin;
-	QByteArray usedFileReference;
 };
 
 struct MergeFallbackResult {
@@ -77,30 +100,7 @@ struct MergeFallbackResult {
 void CopyMergeGroup(
 	SendAction action,
 	MessageIdsList sources,
-	QString details,
 	Fn<void(MergeFallbackResult)> done);
-
-[[nodiscard]] QByteArray MediaFileReference(const MergeAlbumMedia &media) {
-	if (media.photo) {
-		return media.photo->fileReference();
-	}
-	return media.document ? media.document->fileReference() : QByteArray();
-}
-
-[[nodiscard]] QString DescribeMergeMedia(const MergeAlbumMedia &media) {
-	auto result = u"src=%1/%2"_q.arg(
-		media.sourceId.peer.value
-	).arg(media.sourceId.msg.bare);
-	const auto ref = MediaFileReference(media);
-	if (media.photo) {
-		result += u" photo=%1 ref=%2"_q.arg(media.photo->id).arg(ref.size());
-	} else if (media.document) {
-		result += u" doc=%1 video=%2 ref=%3"_q.arg(
-			media.document->id
-		).arg(media.document->isVideoFile() ? 1 : 0).arg(ref.size());
-	}
-	return result;
-}
 
 [[nodiscard]] MTPInputMedia PrepareMergeInputMedia(
 		const MergeAlbumMedia &media,
@@ -135,66 +135,6 @@ void CopyMergeGroup(
 	return !media || media->webpage();
 }
 
-[[nodiscard]] std::vector<AlbumMerge::Batch> PrepareMergedAlbums(
-		const std::vector<not_null<HistoryItem*>> &items) {
-	if (items.empty()) {
-		return {};
-	}
-	auto input = std::vector<AlbumMerge::Item>();
-	input.reserve(items.size());
-	auto albums = base::flat_map<MessageGroupId, int>();
-	for (const auto item : items) {
-		const auto kind = ClassifyMergeAlbumKind(item);
-		auto &entry = input.emplace_back();
-		entry.kind = kind;
-		if (kind == MergeAlbumKind::Skip) {
-			if (IsMergeAlbumTextItem(item)) {
-				entry.text = item->originalText();
-			}
-			continue;
-		}
-		if (kind == MergeAlbumKind::PhotoVideo) {
-			const auto media = item->media();
-			if (const auto photo = media->photo()) {
-				entry.photoId = photo->id;
-			} else {
-				entry.videoId = media->document()->id;
-			}
-		}
-		if (const auto group = item->groupId()) {
-			entry.source = albums.emplace(group, int(input.size()) - 1)
-				.first->second;
-		}
-		entry.text = item->originalText();
-	}
-	return AlbumMerge::Prepare(
-		input,
-		Ui::MaxAlbumItems(),
-		items.front()->history()->session().serverConfig().captionLengthMax);
-}
-
-void SendTextChunks(
-		SendAction action,
-		const std::vector<TextWithEntities> &chunks) {
-	action.clearDraft = false;
-	auto &api = action.history->session().api();
-	for (const auto &chunk : chunks) {
-		auto message = MessageToSend(action);
-		message.textWithTags = {
-			chunk.text,
-			TextUtilities::ConvertEntitiesToTextTags(chunk.entities),
-		};
-		api.sendMessage(std::move(message), std::nullopt, [=](bool sent) {
-			if (!sent && action.progress && !action.progress->failed()) {
-				if (const auto failed = action.progress->add(
-						tr::lng_selected_action_text(tr::now), 1)) {
-					failed->fail(u"Album text was not sent"_q);
-				}
-			}
-		});
-	}
-}
-
 void SendTextWithEntities(
 		SendAction action,
 		TextWithEntities text) {
@@ -217,10 +157,7 @@ void SendMergeGroup(
 		SendAction action,
 		std::vector<MergeAlbumMedia> items,
 		TextWithEntities caption,
-		QString details,
-		MessageIdsList sources,
-		std::shared_ptr<SourceLinkTracker> sourceLinks,
-		Fn<void(QString)> done) {
+		Fn<void(Outcome, int, int)> done) {
 	Expects(!items.empty());
 
 	const auto history = action.history;
@@ -228,13 +165,6 @@ void SendMergeGroup(
 	const auto session = &history->session();
 	const auto api = &session->api();
 	const auto multi = (items.size() > 1);
-	LOG(("MergeAlbum: send dest=%1 method=%2 count=%3"
-	).arg(peer->id.value
-	).arg(multi ? "sendMultiMedia" : "sendMedia"
-	).arg(items.size()));
-	for (const auto &item : items) {
-		LOG(("MergeAlbum:   %1").arg(DescribeMergeMedia(item)));
-	}
 	const auto groupId = multi ? base::RandomValue<uint64>() : uint64(0);
 
 	auto flags = NewMessageFlags(peer);
@@ -285,7 +215,7 @@ void SendMergeGroup(
 			.suggest = HistoryMessageSuggestInfo(action.options),
 			.mediaSpoiler = action.options.mediaSpoiler,
 		};
-		const auto localItem = items[i].photo
+		items[i].photo
 			? history->addNewLocalMessage(
 				std::move(fields),
 				items[i].photo,
@@ -296,18 +226,10 @@ void SendMergeGroup(
 				itemCaption);
 		requests.push_back({
 			.media = std::move(items[i]),
-			.localItem = localItem,
 			.localId = newId,
 			.randomId = randomId,
 			.caption = std::move(itemCaption),
 		});
-	}
-
-	const auto tracked = TrackSelectedAction(action.progress,
-		tr::lng_selected_action_merge(tr::now), int(items.size()),
-		details);
-	if (tracked) {
-		tracked->start();
 	}
 
 	struct FallbackState {
@@ -315,170 +237,83 @@ void SendMergeGroup(
 		MergeFallbackResult result;
 	};
 	const auto fallback = std::make_shared<FallbackState>();
-	const auto failRequest = [=](const MTP::Error &error, bool refreshed) {
-		if (tracked) {
-			tracked->fail(error);
+	const auto finish = [=](Outcome result) {
+		const auto &copies = fallback->result.copies;
+		const auto count = int(copies.size());
+		if (!count) {
+			done(result, 0, 0);
+			return;
 		}
-		if (action.progress && !fallback->result.copies.empty()) {
-			action.progress->keepTemporaryCopies(
-				int(fallback->result.copies.size()));
-		}
-		LOG(("MergeAlbum: fail dest=%1 method=%2 count=%3 error=%4 refreshed=%5"
-		).arg(peer->id.value
-		).arg(multi ? "sendMultiMedia" : "sendMedia"
-		).arg(items.size()
-		).arg(error.type()
-		).arg(refreshed ? 1 : 0));
-		for (const auto &item : requests) {
-			if (tracked && fallback->attempted) {
-				session->data().unregisterMessageRandomId(item.randomId);
-				if (const auto local = session->data().message(item.localId)) {
-					local->sendFailed();
-					if (error.type() == u"TOPIC_CLOSED"_q) {
-						if (const auto topic = local->topic()) {
-							topic->setClosed(true);
-						}
-					}
-				}
-			} else {
-				api->sendMessageFail(error, peer, item.randomId, item.localId);
-			}
-		}
-		if (done) {
-			done(error.type());
-		}
-	};
-
-	auto refreshItems = std::vector<MergeRefreshItem>();
-	refreshItems.reserve(requests.size());
-	for (const auto &item : requests) {
-		if (!item.media.origin) {
-			continue;
-		}
-		refreshItems.push_back({
-			.photo = item.media.photo,
-			.document = item.media.document,
-			.origin = item.media.origin,
-			.usedFileReference = MediaFileReference(item.media),
+		const auto cleanup = SelectedAction::Start(session, nullptr, {}, count);
+		session->data().histories().deleteMessages(
+			copies,
+			true,
+			cleanup,
+			tr::lng_selected_action_fallback_cleanup(tr::now));
+		cleanup->afterRequests([=] {
+			done(result, count, cleanup->unconfirmed());
 		});
-	}
-
+		cleanup->finish();
+	};
+	const auto failRequest = [=](const MTP::Error &error) {
+		for (const auto &item : requests) {
+			api->sendMessageFail(error, peer, item.randomId, item.localId);
+		}
+		finish(Failure(error.code(), error.type()));
+	};
 	const auto performRequest = [=](const auto &repeatRequest, bool refreshed)
 			-> void {
 		const auto sendAs = action.options.sendAs;
 		const auto finishOk = [=](const MTPUpdates &updates) {
-			if (sourceLinks) {
-				auto randomIds = QVector<MTPlong>();
-				for (const auto &request : requests) {
-					randomIds.push_back(MTP_long(request.randomId));
-				}
-				sourceLinks->add(action, sources, randomIds, updates, true);
+			auto ids = QVector<MTPlong>();
+			ids.reserve(requests.size());
+			for (const auto &request : requests) {
+				ids.push_back(MTP_long(request.randomId));
 			}
-			if (fallback->attempted) {
-				LOG(("MergeAlbum: fallback merged dest=%1 count=%2 cleanup=%3")
-					.arg(peer->id.value).arg(requests.size())
-					.arg(fallback->result.copies.size()));
-				session->data().histories().deleteMessages(
-					fallback->result.copies,
-					true,
-					action.progress,
-					tr::lng_selected_action_fallback_cleanup(tr::now));
-				if (tracked) {
-					tracked->setStage(
-						tr::lng_selected_action_fallback_cleanup(tr::now));
-				}
-			}
-			if (tracked) {
-				tracked->done();
-			}
-			LOG(("MergeAlbum: ok dest=%1 method=%2 count=%3 refreshed=%4"
-			).arg(peer->id.value
-			).arg(multi ? "sendMultiMedia" : "sendMedia"
-			).arg(items.size()
-			).arg(refreshed ? 1 : 0));
-			if (done) {
-				done(QString());
-			}
+			finish(MergeSendConfirmed(updates, ids)
+				? Outcome::Sent
+				: Outcome::Unknown);
 		};
 		const auto retryOrFail = [=](
 				const MTP::Error &error,
-				const MTP::Response &response) {
-			if (fallback->attempted
-				|| refreshed
-				|| (error.code() != 400)
-				|| !error.type().startsWith(u"FILE_REFERENCE_"_q)
-				|| refreshItems.empty()) {
-				const auto recoverable = (error.code() == 400)
-					&& (error.type() == u"CHAT_FORWARDS_RESTRICTED"_q
-						|| error.type().startsWith(u"FILE_REFERENCE_"_q));
-				if (recoverable && !fallback->attempted) {
-					fallback->attempted = true;
-					if (tracked) {
-						tracked->beginFallback(
-							tr::lng_selected_action_fallback_prepare(tr::now));
-						tracked->retry(error);
-					}
-					auto sources = MessageIdsList();
-					for (const auto &request : requests) {
-						sources.push_back(request.media.sourceId);
-					}
-					LOG(("MergeAlbum: fallback start dest=%1 count=%2 error=%3 context=%4")
-						.arg(peer->id.value).arg(sources.size())
-						.arg(error.type()).arg(details));
-					CopyMergeGroup(
-						action,
-						std::move(sources),
-						details,
-						[=](MergeFallbackResult result) {
-						fallback->result = std::move(result);
-						if (fallback->result.error
-							|| fallback->result.media.size() != requests.size()) {
-							if (tracked) {
-								tracked->setStage(
-									tr::lng_selected_action_fallback_copy_failed(tr::now));
-							}
-							const auto error = fallback->result.error.value_or(
-								MTP::Error::Local(
-									u"MERGE_FALLBACK_COPY_FAILED"_q,
-									u"COPIED_MEDIA_COUNT_MISMATCH"_q));
-							failRequest(error, refreshed);
-							return;
-						}
-						if (tracked) {
-							tracked->setStage(
-								tr::lng_selected_action_fallback_merge(tr::now));
-						}
-						LOG(("MergeAlbum: fallback retry dest=%1 count=%2")
-							.arg(peer->id.value).arg(requests.size()));
-						repeatRequest(repeatRequest, true);
-					});
-					return;
+				const MTP::Response &) {
+			const auto recovery = AlbumMerge::Recover(
+				error.code() == 400 && error.type().startsWith(u"FILE_REFERENCE_"_q),
+				error.code() == 400 && error.type() == u"CHAT_FORWARDS_RESTRICTED"_q,
+				ranges::any_of(requests, [](const MergeSendRequest &request) {
+					return bool(request.media.origin);
+				}),
+				refreshed,
+				fallback->attempted);
+			if (recovery == AlbumMerge::Recovery::Stop) {
+				failRequest(error);
+			} else if (recovery == AlbumMerge::Recovery::Copy) {
+				fallback->attempted = true;
+				auto sources = MessageIdsList();
+				for (const auto &request : requests) {
+					sources.push_back(request.media.sourceId);
 				}
-				failRequest(error, refreshed);
-				return;
-			}
-			if (tracked) {
-				tracked->retry(error);
-			}
-			LOG(("MergeAlbum: file_reference retry dest=%1 error=%2 items=%3"
-			).arg(peer->id.value
-			).arg(error.type()
-			).arg(refreshItems.size()));
-			const auto changed = std::make_shared<bool>(false);
-			const auto left = std::make_shared<int>(int(refreshItems.size()));
-			for (const auto &refresh : refreshItems) {
-				api->refreshFileReference(refresh.origin, [=](const auto &) {
-					const auto now = refresh.photo
-						? refresh.photo->fileReference()
-						: refresh.document->fileReference();
-					*changed = *changed || (now != refresh.usedFileReference);
-					if (!--*left) {
-						LOG(("MergeAlbum: file_reference result dest=%1 changed=%2"
-						).arg(peer->id.value
-						).arg(*changed ? 1 : 0));
+				CopyMergeGroup(action, std::move(sources), [=](MergeFallbackResult result) {
+					fallback->result = std::move(result);
+					if (fallback->result.error) {
+						failRequest(*fallback->result.error);
+					} else if (fallback->result.media.size() != requests.size()) {
+						failRequest(MTP::Error::Local(
+							u"MERGE_FALLBACK_COPY_FAILED"_q,
+							u"COPIED_MEDIA_COUNT_MISMATCH"_q));
+					} else {
 						repeatRequest(repeatRequest, true);
 					}
 				});
+			} else {
+				const auto left = std::make_shared<int>(int(requests.size()));
+				for (const auto &request : requests) {
+					api->refreshFileReference(request.media.origin, [=](const auto &) {
+						if (!--*left) {
+							repeatRequest(repeatRequest, true);
+						}
+					});
+				}
 			}
 		};
 		if (!multi) {
@@ -549,7 +384,7 @@ void SendMergeGroup(
 					SuggestToMTP(action.options.suggest)
 				), [=](const MTPUpdates &result, const MTP::Response &response) {
 					finishOk(result);
-				}, retryOrFail, tracked, false);
+				}, retryOrFail);
 			return;
 		}
 
@@ -604,7 +439,7 @@ void SendMergeGroup(
 				MTP_long(batchStarsPaid)
 			), [=](const MTPUpdates &result, const MTP::Response &response) {
 				finishOk(result);
-			}, retryOrFail, tracked, false);
+			}, retryOrFail);
 	};
 	performRequest(performRequest, false);
 }
@@ -657,14 +492,58 @@ std::vector<MergeAlbumGroup> PackAlbumGroups(
 	return AlbumMerge::Pack(kinds, peers, maxItems);
 }
 
-MergeAlbumCounts CountMergedAlbums(
-		const std::vector<not_null<HistoryItem*>> &items) {
-	auto result = MergeAlbumCounts();
-	for (const auto &group : PrepareMergedAlbums(items)) {
-		++result.groups;
-		result.media += int(group.media.size());
-		result.texts += int(group.overflow.size());
+std::shared_ptr<const MergeAlbumPlan> PrepareMergedAlbums(
+		const std::vector<not_null<HistoryItem*>> &items,
+		const TextWithTags &comment,
+		bool sourceLinks) {
+	auto result = std::make_shared<MergeAlbumPlan>();
+	if (items.empty()) {
+		return result;
 	}
+	auto &input = result->input;
+	input.reserve(items.size());
+	auto albums = base::flat_map<MessageGroupId, int>();
+	auto selected = base::flat_set<FullMsgId>();
+	for (const auto item : items) {
+		selected.emplace(item->fullId());
+	}
+	const auto now = base::unixtime::now();
+	for (const auto item : items) {
+		const auto id = item->fullId();
+		result->ids.push_back(id);
+		auto &entry = input.emplace_back();
+		entry.peer = id.peer.value;
+		entry.message = id.msg.bare;
+		entry.kind = ClassifyMergeAlbumKind(item);
+		if (entry.kind == MergeAlbumKind::Skip) {
+			if (!IsMergeAlbumTextItem(item)) {
+				continue;
+			}
+		} else {
+			const auto media = item->media();
+			if (const auto photo = media->photo()) {
+				entry.photoId = photo->id;
+			} else {
+				entry.documentId = media->document()->id;
+			}
+			if (const auto group = item->history()->owner().groups().find(item);
+				group && ranges::all_of(group->items, [&](const auto &part) {
+					return selected.contains(part->fullId());
+				})) {
+				entry.source = albums.emplace(item->groupId(), int(input.size()) - 1)
+					.first->second;
+			}
+		}
+		entry.text = item->originalText();
+		if (sourceLinks && !CanCleanup(item, now, true)) {
+			entry.link = SourceMessageLink(item);
+		}
+	}
+	result->content = AlbumMerge::Prepare(
+		input,
+		Ui::MaxAlbumItems(),
+		items.front()->history()->session().serverConfig().captionLengthMax,
+		{ comment.text, TextUtilities::ConvertTextTagsToEntities(comment.tags) });
 	return result;
 }
 
@@ -725,136 +604,227 @@ TextWithEntities AppendSourceLinkFooter(
 	return content.append(std::move(footer));
 }
 
-} // namespace
+[[nodiscard]] bool SameTarget(const SendAction &a, const SendAction &b) {
+	return a.history == b.history
+		&& a.replyTo.topicRootId == b.replyTo.topicRootId
+		&& a.replyTo.monoforumPeerId == b.replyTo.monoforumPeerId;
+}
 
-void SendMergedAlbums(
-		SendAction action,
-		const std::vector<not_null<HistoryItem*>> &items,
-		Fn<void(MergeAlbumResult)> done,
-		std::shared_ptr<SourceLinkTracker> sourceLinks) {
-	action.clearDraft = false;
-	struct Group {
-		std::vector<MergeAlbumMedia> media;
-		MessageIdsList sources;
-		TextWithEntities caption;
-		std::vector<TextWithEntities> overflow;
-	};
-	struct State {
-		SendAction action;
-		std::vector<Group> groups;
-		MergeAlbumResult result;
-		int index = 0;
-		Fn<void(MergeAlbumResult)> done;
-		std::shared_ptr<SourceLinkTracker> sourceLinks;
-	};
-	const auto state = std::make_shared<State>(State{
-		.action = action,
-		.done = std::move(done),
-		.sourceLinks = std::move(sourceLinks),
-	});
-	auto skipped = int(items.size());
-	auto mediaCount = 0;
-	auto uniqueSources = base::flat_set<PeerId>();
-	for (auto &batch : PrepareMergedAlbums(items)) {
-		auto &group = state->groups.emplace_back();
-		group.caption = std::move(batch.caption);
-		group.overflow = std::move(batch.overflow);
-		for (const auto i : batch.media) {
-			const auto item = items[i];
-			const auto media = item->media();
-			group.media.push_back({
-				.photo = media->photo(),
-				.document = media->document(),
+struct MergeOperation final : std::enable_shared_from_this<MergeOperation> {
+	std::shared_ptr<const MergeAlbumPlan> plan;
+	std::vector<SendAction> targets;
+	std::vector<AlbumMerge::Delivery> deliveries;
+	Fn<void(MergeAlbumResult)> done;
+	int pending = 0;
+	bool active = true;
+
+	[[nodiscard]] Main::Session &session() const {
+		return targets.front().history->session();
+	}
+
+	[[nodiscard]] HistoryItem *source(int i) const {
+		const auto item = session().data().message(plan->ids[i]);
+		const auto &original = plan->input[i];
+		if (!item || item->originalText() != original.text
+			|| ClassifyMergeAlbumKind(item) != original.kind) {
+			return nullptr;
+		}
+		if (original.kind == MergeAlbumKind::Skip) {
+			return IsMergeAlbumTextItem(item) ? item : nullptr;
+		}
+		const auto media = item->media();
+		const auto photo = media->photo();
+		const auto document = media->document();
+		return ((photo ? photo->id : 0) == original.photoId
+			&& (document ? document->id : 0) == original.documentId)
+			? item
+			: nullptr;
+	}
+
+	void start() {
+		pending = int(targets.size());
+		for (auto i = 0; i < int(targets.size()); ++i) {
+			auto &target = targets[i];
+			target.clearDraft = false;
+			session().api().sendAction(target);
+			sendNext(i);
+		}
+	}
+
+	void sendNext(int target) {
+		const auto &action = targets[target];
+		const auto index = deliveries[target].next(plan->content);
+		if (index < 0) {
+			session().api().finishForwarding(action, false);
+			if (!--pending) {
+				finish();
+			}
+			return;
+		}
+		const auto finished = [self = shared_from_this(), target, index](
+				Outcome result,
+				int copies,
+				int remaining) {
+			self->deliveries[target].complete(index, result, copies, remaining);
+			crl::on_main(&self->session(), [=] { self->sendNext(target); });
+		};
+		const auto &part = plan->content.parts[index];
+		if (part.media.empty()) {
+			auto message = MessageToSend(action);
+			message.textWithTags = {
+				part.text.text,
+				TextUtilities::ConvertEntitiesToTextTags(part.text.entities),
+			};
+			message.webPage.removed = true;
+			const auto failure = std::make_shared<Outcome>(Outcome::Failed);
+			message.mergeError = [=](int code, const QString &type) {
+				*failure = Failure(code, type);
+			};
+			session().api().sendMessage(std::move(message), std::nullopt, [=](bool ok) {
+				finished(ok ? Outcome::Sent : *failure, 0, 0);
+			});
+			return;
+		}
+		auto media = std::vector<MergeAlbumMedia>();
+		for (const auto i : part.media) {
+			const auto item = source(i);
+			if (!item) {
+				finished(Outcome::Failed, 0, 0);
+				return;
+			}
+			media.push_back({
+				.photo = item->media()->photo(),
+				.document = item->media()->document(),
 				.origin = item->fullId(),
 				.sourceId = item->fullId(),
 			});
 		}
-		for (const auto i : batch.sources) {
-			const auto id = items[i]->fullId();
-			group.sources.push_back(id);
-			uniqueSources.emplace(id.peer);
-		}
-		mediaCount += int(group.media.size());
-		skipped -= int(group.sources.size());
+		SendMergeGroup(action, std::move(media), part.text, finished);
 	}
-	state->result.skipped = skipped;
-	if (action.progress) {
-		action.progress->skip(skipped, u"Unsupported media"_q);
-	}
-	LOG(("MergeAlbum: start dest=%1 selected=%2 media=%3 groups=%4 sources=%5 skipped=%6"
-	).arg(action.history->peer->id.value
-	).arg(items.size()
-	).arg(mediaCount
-	).arg(state->groups.size()
-	).arg(int(uniqueSources.size())
-	).arg(skipped));
-	if (state->groups.empty()) {
-		if (state->done) {
-			state->done(std::move(state->result));
-		}
-		return;
-	}
-	state->action.history->session().api().sendAction(state->action);
 
-	const auto sendNext = [=](const auto &self) -> void {
-		if (state->index >= int(state->groups.size())) {
-			state->action.history->session().api().finishForwarding(
-				state->action);
-			if (state->done) {
-				state->done(std::move(state->result));
+	void finish() {
+		auto result = MergeAlbumResult{ .targets = int(targets.size()) };
+		auto ready = true;
+		auto silent = false;
+		for (auto t = 0; t < int(targets.size()); ++t) {
+			const auto &delivery = deliveries[t];
+			result.copies += delivery.copies;
+			result.remaining += delivery.remaining;
+			ready &= delivery.ready();
+			auto text = 0;
+			for (auto i = 0; i < int(delivery.states.size()); ++i) {
+				const auto &part = plan->content.parts[i];
+				const auto outcome = delivery.states[i];
+				text += part.media.empty() ? 1 : 0;
+				silent |= (outcome == Outcome::Silent);
+				if (outcome != Outcome::Unknown
+					&& (outcome != Outcome::Failed || !result.destination.isEmpty())) {
+					continue;
+				}
+				const auto &action = targets[t];
+				const auto peer = action.history->peer;
+				result.destination = peer->name();
+				if (const auto topic = peer->forumTopicFor(action.replyTo.topicRootId)) {
+					result.destination += u" / "_q + topic->title();
+				}
+				result.unknown = (outcome == Outcome::Unknown);
+				result.text = part.media.empty() ? text : 0;
+				result.group = part.group;
 			}
+		}
+		if (!ready) {
+			result.preserved = true;
+			if (!result.destination.isEmpty()) {
+				const auto self = shared_from_this();
+				result.retry = crl::guard(&session(), [self] {
+					if (self->pending) {
+						return;
+					}
+					auto changed = false;
+					for (auto &delivery : self->deliveries) {
+						changed |= delivery.retry();
+					}
+					if (changed) {
+						self->start();
+					}
+				});
+			} else {
+				active = false;
+				if (silent && !result.remaining) {
+					return;
+				}
+			}
+			done(std::move(result));
 			return;
 		}
-		const auto groupIndex = state->index++;
-		auto &group = state->groups[groupIndex];
-		const auto count = int(group.media.size());
-		SendMergeGroup(
-			state->action,
-			std::move(group.media),
-			std::move(group.caption),
-			tr::lng_selected_action_merge_group(
-				tr::now,
-				lt_peer,
-				SelectedActionPeer(state->action.history->peer),
-				lt_ready,
-				QString::number(groupIndex + 1),
-				lt_total,
-				QString::number(state->groups.size())),
-			group.sources,
-			state->sourceLinks,
-			[=](QString error) {
-			if (!error.isEmpty()) {
-				LOG(("MergeAlbum: group fail dest=%1 index=%2/%3 error=%4"
-				).arg(state->action.history->peer->id.value
-				).arg(state->index
-				).arg(state->groups.size()
-				).arg(error));
-				state->result.error = error;
-				self(self);
-				return;
+		auto ids = MessageIdsList();
+		for (const auto i : plan->content.sources) {
+			if (source(i)) {
+				ids.push_back(plan->ids[i]);
+			} else {
+				++result.retained;
 			}
-			state->result.sentMedia += count;
-			if (count > 1) {
-				++state->result.albumCount;
-			}
-			const auto &sent = state->groups[groupIndex];
-			state->result.sentSourceIds.insert(
-				state->result.sentSourceIds.end(),
-				sent.sources.begin(),
-				sent.sources.end());
-			SendTextChunks(state->action, sent.overflow);
-			self(self);
+		}
+		const auto cleanup = SelectedAction::Start(
+			&session(), nullptr, {}, int(ids.size()));
+		CleanupMergedSources(&session(), ids, cleanup);
+		cleanup->afterRequests([self = shared_from_this(), cleanup, result] {
+			auto report = result;
+			report.cleanupFailed = cleanup->unconfirmed();
+			report.retained += cleanup->retained();
+			self->active = false;
+			self->done(std::move(report));
 		});
-	};
-	sendNext(sendNext);
+		cleanup->finish();
+	}
+};
+
+} // namespace
+
+bool SendMergedAlbums(
+		std::vector<SendAction> targets,
+		std::shared_ptr<const MergeAlbumPlan> plan,
+		Fn<void(MergeAlbumResult)> done) {
+	if (targets.empty() || plan->content.parts.empty()) {
+		return false;
+	}
+	static auto running = std::vector<std::weak_ptr<MergeOperation>>();
+	std::erase_if(running, [](const auto &weak) { return weak.expired(); });
+	const auto operation = std::make_shared<MergeOperation>();
+	operation->plan = std::move(plan);
+	operation->done = std::move(done);
+	auto keys = std::vector<AlbumMerge::Target>();
+	for (const auto &target : targets) {
+		if (!AlbumMerge::AddTarget(keys, {
+				target.history->peer->id.value,
+				target.replyTo.topicRootId.bare,
+				target.replyTo.monoforumPeerId.value,
+			})) {
+			continue;
+		}
+		const auto matches = [&](const SendAction &other) {
+			return SameTarget(target, other);
+		};
+		for (const auto &weak : running) {
+			if (const auto other = weak.lock(); other && other->active
+				&& other->plan->ids == operation->plan->ids
+				&& ranges::any_of(other->targets, matches)) {
+				return false;
+			}
+		}
+		operation->targets.push_back(target);
+		operation->deliveries.emplace_back(int(operation->plan->content.parts.size()));
+	}
+	running.push_back(operation);
+	operation->start();
+	return true;
 }
 
 namespace {
 
-MessageIdsList SentMessageIds(
-		const SendAction &action,
-		const QVector<MTPlong> &randomIds,
-		const MTPUpdates &updates) {
+[[nodiscard]] base::flat_map<uint64, MsgId> MapSentMessageIds(
+		const MTPUpdates &updates,
+		const QVector<MTPlong> &randomIds) {
 	auto mapped = base::flat_map<uint64, MsgId>();
 	const auto takeUpdate = [&](const MTPUpdate &update) {
 		update.match([&](const MTPDupdateMessageID &data) {
@@ -876,6 +846,14 @@ MessageIdsList SentMessageIds(
 			mapped.emplace(uint64(randomIds.front().v), MsgId(data.vid().v));
 		}
 	}, [](const auto &) {});
+	return mapped;
+}
+
+MessageIdsList SentMessageIds(
+		const SendAction &action,
+		const QVector<MTPlong> &randomIds,
+		const MTPUpdates &updates) {
+	const auto mapped = MapSentMessageIds(updates, randomIds);
 	const auto session = &action.history->session();
 	const auto peer = action.history->peer->id;
 	auto result = MessageIdsList();
@@ -902,6 +880,16 @@ MessageIdsList SentMessageIds(
 
 } // namespace
 
+bool MergeSendConfirmed(
+		const MTPUpdates &updates,
+		const QVector<MTPlong> &randomIds) {
+	const auto mapped = MapSentMessageIds(updates, randomIds);
+	return !randomIds.isEmpty() && ranges::all_of(randomIds, [&](const auto &id) {
+		const auto i = mapped.find(uint64(id.v));
+		return i != end(mapped) && i->second;
+	});
+}
+
 SourceLinkTracker::SourceLinkTracker(
 	not_null<Main::Session*> session,
 	const std::vector<not_null<HistoryItem*>> &sources,
@@ -918,11 +906,10 @@ void SourceLinkTracker::add(
 		SendAction action,
 		const MessageIdsList &sources,
 		const QVector<MTPlong> &randomIds,
-		const MTPUpdates &updates,
-		bool merged) {
+		const MTPUpdates &updates) {
 	const auto destIds = SentMessageIds(action, randomIds, updates);
 	const auto complete = !destIds.empty()
-		&& (merged || sources.size() == destIds.size())
+		&& sources.size() == destIds.size()
 		&& ranges::all_of(destIds, [](const FullMsgId &id) {
 			return bool(id.msg);
 		});
@@ -932,19 +919,6 @@ void SourceLinkTracker::add(
 		if (failed) {
 			failed->fail(u"Destination messages missing from server response"_q);
 		}
-	}
-	if (merged) {
-		_merged = true;
-		for (const auto &id : destIds) {
-			if (id.msg) {
-				_targets.push_back({ action, id, sources });
-				for (const auto &source : sources) {
-					_copied.emplace(source);
-				}
-				break;
-			}
-		}
-		return;
 	}
 	const auto n = std::min(int(sources.size()), int(destIds.size()));
 	for (auto i = 0; i < n;) {
@@ -989,7 +963,7 @@ void SourceLinkTracker::finish(bool deleteSources) {
 					self->_deleted.emplace(id);
 				}
 			},
-			_merged);
+			false);
 		_progress->afterRequests([self] {
 			self->appendRetainedLinks();
 		});
@@ -1094,46 +1068,9 @@ void SourceLinkTracker::appendRetainedLinks() {
 
 namespace {
 
-HistoryItem *FindCopiedMessage(
-		const SendAction &action,
-		const MTPUpdates &updates,
-		uint64 randomId) {
-	auto id = MsgId();
-	const auto takeUpdate = [&](const MTPUpdate &update) {
-		update.match([&](const MTPDupdateMessageID &data) {
-			if (uint64(data.vrandom_id().v) == randomId) {
-				id = MsgId(data.vid().v);
-			}
-		}, [](const auto &) {});
-	};
-	updates.match([&](const MTPDupdates &data) {
-		for (const auto &update : data.vupdates().v) {
-			takeUpdate(update);
-		}
-	}, [&](const MTPDupdatesCombined &data) {
-		for (const auto &update : data.vupdates().v) {
-			takeUpdate(update);
-		}
-	}, [](const auto &) {});
-	if (!id) {
-		return nullptr;
-	}
-	const auto session = &action.history->session();
-	const auto peer = action.history->peer->id;
-	if (action.options.shortcutId) {
-		id = session->data().shortcutMessages().localMessageId(id);
-	} else if (action.options.scheduled) {
-		const auto &scheduled = session->scheduledMessages();
-		return scheduled.lookupItem(peer, scheduled.localMessageId(id));
-	}
-	return session->data().message(FullMsgId(peer, id));
-}
-
 void ForwardOneAsCopy(
 		SendAction action,
 		not_null<HistoryItem*> item,
-		QString stage,
-		QString details,
 		Fn<void(FullMsgId, std::optional<MTP::Error>)> done) {
 	const auto history = action.history;
 	const auto peer = history->peer;
@@ -1141,11 +1078,6 @@ void ForwardOneAsCopy(
 	const auto fromPeer = item->history()->peer;
 	const auto sourceId = item->id;
 	const auto sendAs = action.options.sendAs;
-	const auto tracked = TrackSelectedAction(
-		action.progress,
-		std::move(stage),
-		1,
-		std::move(details));
 	using Flag = MTPmessages_ForwardMessages::Flag;
 	auto sendFlags = MTPmessages_ForwardMessages::Flags(0);
 	sendFlags |= Flag::f_drop_author;
@@ -1172,6 +1104,10 @@ void ForwardOneAsCopy(
 	}
 	const auto kGeneralId = Data::ForumTopic::kGeneralId;
 	const auto topicRootId = action.replyTo.topicRootId;
+	const auto monoforum = action.replyTo.monoforumPeerId;
+	if (monoforum) {
+		sendFlags |= Flag::f_reply_to;
+	}
 	const auto topMsgId = (topicRootId == kGeneralId)
 		? MsgId(0)
 		: topicRootId;
@@ -1179,11 +1115,6 @@ void ForwardOneAsCopy(
 		sendFlags |= Flag::f_top_msg_id;
 	}
 	const auto randomId = base::RandomValue<uint64>();
-	const auto dest = peer->id;
-	LOG(("MergeAlbum: copy dest=%1 src=%2/%3"
-	).arg(dest.value
-	).arg(item->history()->peer->id.value
-	).arg(item->id.bare));
 	history->owner().histories().sendPreparedMessage(
 		history,
 		FullReplyTo{ .topicRootId = topicRootId },
@@ -1196,8 +1127,10 @@ void ForwardOneAsCopy(
 				MTP_vector<MTPint>(1, MTP_int(sourceId)),
 				MTP_vector<MTPlong>(1, MTP_long(randomId)),
 				history->peer->input(),
-				MTP_int(replyTo.topicRootId),
-				MTPInputReplyTo(),
+				MTP_int(replyTo.topicRootId == kGeneralId ? MsgId() : replyTo.topicRootId),
+				(monoforum
+					? MTP_inputReplyToMonoForum(session->data().peer(monoforum)->input())
+					: MTPInputReplyTo()),
 				MTP_int(action.options.scheduled),
 				MTP_int(action.options.scheduleRepeatPeriod),
 				(sendAs ? sendAs->input() : MTP_inputPeerEmpty()),
@@ -1208,50 +1141,31 @@ void ForwardOneAsCopy(
 				SuggestToMTP(action.options.suggest));
 		},
 		[=](const MTPUpdates &updates, const MTP::Response &) {
-			const auto copied = FindCopiedMessage(action, updates, randomId);
+			const auto copied = SentMessageIds(
+				action,
+				{ MTP_long(randomId) },
+				updates).front();
 			if (!copied) {
 				const auto error = MTP::Error::Local(
 					u"COPY_MESSAGE_ID_MISSING"_q,
 					u"Copy response did not identify the temporary message"_q);
-				LOG(("MergeAlbum: copy fail dest=%1 src=%2/%3 error=%4")
-					.arg(dest.value).arg(fromPeer->id.value)
-					.arg(sourceId.bare).arg(error.type()));
-				if (tracked) {
-					tracked->fail(error);
-				}
 				done(FullMsgId(), error);
 				return;
 			}
-			LOG(("MergeAlbum: copy ok dest=%1 src=%2/%3 copied=%4")
-				.arg(dest.value).arg(fromPeer->id.value)
-				.arg(sourceId.bare).arg(copied->id.bare));
-			if (tracked) {
-				tracked->done();
-			}
-			done(copied->fullId(), std::nullopt);
+			done(copied, std::nullopt);
 		},
 		[=](const MTP::Error &error, const MTP::Response &) {
-			const auto reason = u"%1 (%2): %3"_q.arg(error.type())
-				.arg(error.code()).arg(error.description());
-			LOG(("MergeAlbum: copy fail dest=%1 src=%2/%3 error=%4")
-				.arg(dest.value).arg(fromPeer->id.value)
-				.arg(sourceId.bare).arg(reason));
-			if (tracked) {
-				tracked->fail(error);
-			}
 			done(FullMsgId(), error);
-		}, tracked, false);
+		});
 }
 
 void CopyMergeGroup(
 		SendAction action,
 		MessageIdsList sources,
-		QString details,
 		Fn<void(MergeFallbackResult)> done) {
 	struct State {
 		SendAction action;
 		MessageIdsList sources;
-		QString details;
 		MergeFallbackResult result;
 		int index = 0;
 		Fn<void(MergeFallbackResult)> done;
@@ -1259,12 +1173,11 @@ void CopyMergeGroup(
 	const auto state = std::make_shared<State>(State{
 		.action = std::move(action),
 		.sources = std::move(sources),
-		.details = std::move(details),
 		.done = std::move(done),
 	});
 	const auto session = &state->action.history->session();
 	const auto sendNext = [=](const auto &self) -> void {
-		if (state->index == int(state->sources.size())) {
+		if (state->result.error || state->index == int(state->sources.size())) {
 			state->done(std::move(state->result));
 			return;
 		}
@@ -1273,31 +1186,13 @@ void CopyMergeGroup(
 		if (!item || !item->allowsForward()) {
 			state->result.error = MTP::Error::Local(
 				u"SOURCE_UNAVAILABLE_OR_NOT_FORWARDABLE"_q,
-				u"%1/%2"_q.arg(source.peer.value).arg(source.msg.bare));
-			LOG(("MergeAlbum: fallback source rejected dest=%1 error=%2")
-				.arg(state->action.history->peer->id.value)
-				.arg(state->result.error->type() + u": "_q
-					+ state->result.error->description()));
-			if (const auto rejected = TrackSelectedAction(
-					state->action.progress,
-					tr::lng_selected_action_fallback_copy_failed(tr::now),
-					1,
-					state->details)) {
-				rejected->fail(*state->result.error);
-			}
-			self(self);
+				QString());
+			state->done(std::move(state->result));
 			return;
 		}
 		ForwardOneAsCopy(
 			state->action,
 			item,
-			tr::lng_selected_action_fallback_copy(
-				tr::now,
-				lt_ready,
-				QString::number(state->index),
-				lt_total,
-				QString::number(state->sources.size())),
-			state->details + QChar(10) + SourceMessageLink(item),
 			[=](FullMsgId id, std::optional<MTP::Error> error) {
 			if (error) {
 				state->result.error = std::move(error);
@@ -1308,7 +1203,7 @@ void CopyMergeGroup(
 				if (!media || (!media->photo() && !media->document())) {
 					state->result.error = MTP::Error::Local(
 						u"COPIED_MEDIA_MISSING"_q,
-						u"%1/%2"_q.arg(id.peer.value).arg(id.msg.bare));
+						QString());
 				} else {
 					state->result.media.push_back(PrepareMergeInputMedia({
 						.photo = media->photo(),
@@ -1339,21 +1234,7 @@ void CleanupMergedSources(
 			continue;
 		}
 		const auto item = session->data().message(id);
-		if (!item || !item->isRegular() || !item->canDelete()) {
-			++kept;
-			continue;
-		}
-		const auto peer = item->history()->peer;
-		const auto user = peer->asUser();
-		const auto botChat = includeBotChats
-			&& user
-			&& user->isBot()
-			&& !user->isSupport()
-			&& !user->isInaccessible();
-		if (!peer->isChannel()
-			&& !peer->isSelf()
-			&& !botChat
-			&& !item->canDeleteForEveryone(now)) {
+		if (!item || !CanCleanup(item, now, includeBotChats)) {
 			++kept;
 			continue;
 		}

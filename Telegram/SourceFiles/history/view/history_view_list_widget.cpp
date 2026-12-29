@@ -8619,61 +8619,6 @@ void ConfirmMergeForwardSelectedItems(not_null<ListWidget*> widget) {
 		});
 }
 
-void ConfirmMergeAlbumHereSelectedItems(not_null<ListWidget*> widget) {
-	const auto ids = widget->getSelectedIds();
-	if (ids.empty()) {
-		return;
-	}
-	const auto weak = base::make_weak(widget);
-	ConfirmMergeAlbumHereSelectedItems(
-		&widget->session(),
-		widget->controller()->uiShow(),
-		ids,
-		[=] {
-			if (const auto strong = weak.get()) {
-				strong->cancelSelection();
-			}
-		});
-}
-
-void ConfirmMergeAlbumHereSelectedItems(
-	not_null<Main::Session*> session,
-	std::shared_ptr<Ui::Show> show,
-	MessageIdsList ids,
-	Fn<void()> done) {
-	if (ids.empty()) {
-		return;
-	}
-	const auto items = session->data().idsToItems(ids);
-	if (items.empty()) {
-		return;
-	}
-	const auto first = items.front();
-	auto action = first->topic()
-		? Api::SendAction(first->topic())
-		: Api::SendAction(first->history());
-	if (first->topic()) {
-		action.replyTo.topicRootId = first->topicRootId();
-	}
-	action.clearDraft = false;
-	const auto progress = Api::SelectedAction::Start(session, show,
-		tr::lng_selected_merge_here(tr::now), int(ids.size()));
-	action.progress = progress;
-	Api::SendMergedAlbums(action, items, [=](Api::MergeAlbumResult result) {
-		progress->afterRequests([=] {
-			if (!progress->failed()) {
-				Api::CleanupMergedSources(session, result.sentSourceIds, progress);
-			} else {
-				progress->skip(int(result.sentSourceIds.size()), u"Sources retained after failure"_q);
-			}
-		});
-		if (done) {
-			done();
-		}
-		progress->finish();
-	});
-}
-
 void ConfirmSendNowSelectedItems(not_null<ListWidget*> widget) {
 	const auto items = widget->getSelectedItems();
 	if (items.empty()) {

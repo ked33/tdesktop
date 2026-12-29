@@ -17,6 +17,7 @@ class History;
 class HistoryItem;
 
 namespace Api {
+struct SendAction;
 struct SendOptions;
 } // namespace Api
 
@@ -204,6 +205,12 @@ QPointer<Ui::BoxContent> ShowNewForwardMessagesBox(
 	MessageIdsList &&items,
 	bool no_quote,
 	FnMut<void()>&& successCallback = nullptr);
+void MergeAlbumHere(
+	not_null<Window::SessionNavigation*> navigation,
+	Api::SendAction action,
+	MessageIdsList ids,
+	Fn<void()> done);
+
 QPointer<Ui::BoxContent> ShowMergeAlbumMessagesBox(
 	not_null<Window::SessionNavigation*> navigation,
 	MessageIdsList &&items,

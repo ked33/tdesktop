@@ -216,7 +216,16 @@ PinnedWidget::PinnedWidget(
 	}, _topBar->lifetime());
 	_topBar->mergeAlbumSelectionRequest(
 	) | rpl::on_next([=] {
-		ConfirmMergeAlbumHereSelectedItems(_inner);
+		auto action = Api::SendAction(_thread);
+		if (const auto sublist = _thread->asSublist();
+			sublist && sublist->parentChat()) {
+			action.replyTo.monoforumPeerId = sublist->sublistPeer()->id;
+		}
+		Window::MergeAlbumHere(
+			controller,
+			action,
+			_inner->getSelectedIds(),
+			crl::guard(this, [=] { clearSelected(); }));
 	}, _topBar->lifetime());
 	_topBar->clearSelectionRequest(
 	) | rpl::on_next([=] {

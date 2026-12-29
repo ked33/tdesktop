@@ -861,7 +861,7 @@ void Histories::deleteMessages(
 		return;
 	}
 	const auto sendChunk = [=](QVector<MTPint> chunk, Fn<void()> next) {
-		if (progress) {
+		if (progress && !progress->silent()) {
 			auto loggedIds = QStringList();
 			for (const auto &id : chunk) {
 				loggedIds.push_back(QString::number(id.v));

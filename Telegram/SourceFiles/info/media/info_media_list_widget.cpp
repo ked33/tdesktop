@@ -513,11 +513,22 @@ void ListWidget::selectionAction(SelectionAction action) {
 		}
 		return;
 	case SelectionAction::MergeAlbum:
-		HistoryView::ConfirmMergeAlbumHereSelectedItems(
-			&session(),
-			_controller->parentController()->uiShow(),
-			collectSelectedIds(),
-			crl::guard(this, [=] { clearSelected(); }));
+		if (const auto peer = _controller->key().peer()) {
+			auto target = Api::SendAction(session().data().history(peer));
+			const auto root = topicRootId();
+			target.replyTo = {
+				.messageId = root ? FullMsgId(peer->id, root) : FullMsgId(),
+				.topicRootId = root,
+				.monoforumPeerId = monoforumPeerId(),
+			};
+			Window::MergeAlbumHere(
+				_controller,
+				target,
+				collectSelectedIds(),
+				crl::guard(this, [=] { clearSelected(); }));
+		} else {
+			_controller->showToast(tr::lng_merge_no_target(tr::now));
+		}
 		return;
 	case SelectionAction::Delete: deleteSelected(); return;
 	case SelectionAction::ToggleStoryToProfile:

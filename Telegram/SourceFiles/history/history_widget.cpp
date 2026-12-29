@@ -12229,41 +12229,11 @@ void HistoryWidget::mergeAlbumSelected() {
 	if (!_list || !_history) {
 		return;
 	}
-	const auto ids = getSelectedItems();
-	if (ids.empty()) {
-		return;
-	}
-	const auto items = session().data().idsToItems(ids);
-	if (items.empty()) {
-		return;
-	}
-	const auto first = items.front();
-	auto action = first->topic()
-		? Api::SendAction(first->topic())
-		: Api::SendAction(first->history());
-	if (first->topic()) {
-		action.replyTo.topicRootId = first->topicRootId();
-	}
-	action.clearDraft = false;
-	const auto weak = base::make_weak(this);
-	const auto session = &this->session();
-	const auto show = controller()->uiShow();
-	const auto progress = Api::SelectedAction::Start(session, show,
-		tr::lng_selected_merge_here(tr::now), int(ids.size()));
-	action.progress = progress;
-	Api::SendMergedAlbums(action, items, [=](Api::MergeAlbumResult result) {
-		progress->afterRequests([=] {
-			if (!progress->failed()) {
-				Api::CleanupMergedSources(session, result.sentSourceIds, progress);
-			} else {
-				progress->skip(int(result.sentSourceIds.size()), u"Sources retained after failure"_q);
-			}
-		});
-		if (const auto strong = weak.get()) {
-			strong->clearSelected();
-		}
-		progress->finish();
-	});
+	Window::MergeAlbumHere(
+		controller(),
+		Api::SendAction(_history),
+		getSelectedItems(),
+		crl::guard(this, [=] { clearSelected(); }));
 }
 
 void HistoryWidget::confirmDeleteSelected() {

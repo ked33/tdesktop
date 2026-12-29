@@ -3816,6 +3816,153 @@ QPointer<Ui::BoxContent> ShowNewForwardMessagesBox(
 	return weak->get();
 }
 
+namespace {
+
+[[nodiscard]] Fn<void(Api::MergeAlbumResult)> MergeResultHandler(
+		std::shared_ptr<ChatHelpers::Show> show,
+		const std::shared_ptr<const Api::MergeAlbumPlan> &plan) {
+	return [=](Api::MergeAlbumResult result) {
+		if (!show->valid()) {
+			return;
+		}
+		const auto &content = plan->content;
+		auto lines = QStringList();
+		if (result.unknown) {
+			lines.push_back(tr::lng_merge_uncertain(
+				tr::now,
+				lt_peer,
+				result.destination));
+		} else if (result.retry) {
+			lines.push_back(result.text
+				? tr::lng_merge_text_failed(
+					tr::now,
+					lt_peer,
+					result.destination,
+					lt_amount,
+					QString::number(result.text))
+				: tr::lng_merge_group_failed(
+					tr::now,
+					lt_peer,
+					result.destination,
+					lt_amount,
+					QString::number(result.group)));
+		} else if (!result.remaining) {
+			lines.push_back(tr::lng_merge_sent(
+				tr::now,
+				lt_amount,
+				QString::number(content.duplicates),
+				lt_total,
+				QString::number(result.targets),
+				lt_ready,
+				QString::number(content.media)));
+		}
+		if (content.skipped) {
+			lines.push_back(tr::lng_merge_skipped(
+				tr::now,
+				lt_amount,
+				QString::number(content.skipped)));
+		}
+		if (result.remaining) {
+			lines.push_back(tr::lng_merge_remaining(
+				tr::now,
+				lt_amount,
+				QString::number(result.remaining)));
+		}
+		if (result.preserved) {
+			lines.push_back(tr::lng_merge_preserved(tr::now));
+		} else if (result.retained) {
+			lines.push_back(tr::lng_merge_retained(
+				tr::now,
+				lt_amount,
+				QString::number(result.retained)));
+		}
+		if (result.cleanupFailed) {
+			lines.push_back(tr::lng_merge_cleanup_failed(
+				tr::now,
+				lt_amount,
+				QString::number(result.cleanupFailed)));
+		}
+		const auto text = lines.join(u'\n');
+		if (!result.retry && !result.remaining && !result.cleanupFailed) {
+			show->showToast(text);
+			return;
+		}
+		const auto stats = tr::lng_merge_stats(
+			tr::now,
+			lt_total,
+			QString::number(plan->ids.size()),
+			lt_ready,
+			QString::number(content.media),
+			lt_amount,
+			QString::number(result.copies),
+			lt_failed,
+			QString::number(result.remaining));
+		show->showBox(Box([=](not_null<Ui::GenericBox*> box) {
+			box->addRow(object_ptr<Ui::FlatLabel>(box, text, st::boxLabel));
+			if (result.retry) {
+				box->addButton(
+					result.unknown ? tr::lng_merge_resend() : tr::lng_merge_retry(),
+					[=] {
+						const auto retry = result.retry;
+						box->closeBox();
+						retry();
+					});
+			}
+			box->addButton(tr::lng_close(), [=] { box->closeBox(); });
+			box->addLeftButton(tr::lng_merge_copy_stats(), [=] {
+				QGuiApplication::clipboard()->setText(stats);
+			});
+		}));
+	};
+}
+
+} // namespace
+
+void MergeAlbumHere(
+		not_null<Window::SessionNavigation*> navigation,
+		Api::SendAction action,
+		MessageIdsList ids,
+		Fn<void()> done) {
+	if (ids.empty()) {
+		return;
+	}
+	const auto show = navigation->parentController()->uiShow();
+	const auto session = &action.history->session();
+	const auto items = session->data().idsToItems(ids);
+	const auto plan = Api::PrepareMergedAlbums(items, {}, false);
+	const auto &content = plan->content;
+	if (content.parts.empty()) {
+		show->showToast(tr::lng_merge_empty(tr::now));
+		return;
+	}
+	const auto peer = action.history->peer;
+	const auto error = GetErrorForSending(peer, {
+		.topicRootId = action.replyTo.topicRootId,
+		.messagesCount = int(content.parts.size()),
+	});
+	if (error) {
+		show->showToast(error.text);
+		return;
+	}
+	const auto price = ComputePaymentDetails(peer, content.paidMessages());
+	if (!price) {
+		show->showToast(tr::lng_merge_wait_price(tr::now));
+		return;
+	}
+	action.options.starsApproved = price->stars;
+	const auto send = crl::guard(session, [=] {
+		if (Api::SendMergedAlbums({ action }, plan, MergeResultHandler(show, plan))
+			&& done) {
+			done();
+		}
+	});
+	if (price->stars) {
+		ShowSendPaidConfirm(show, peer, *price, send);
+	} else {
+		send();
+	}
+}
+
 QPointer<Ui::BoxContent> ShowMergeAlbumMessagesBox(
 		not_null<Window::SessionNavigation*> navigation,
 		MessageIdsList &&msgIds,
@@ -3823,27 +3970,32 @@ QPointer<Ui::BoxContent> ShowMergeAlbumMessagesBox(
 	if (msgIds.empty()) {
 		return nullptr;
 	}
-	const auto item = navigation->session().data().message(msgIds[0]);
-	if (!item) {
-		return nullptr;
-	}
-	const auto history = item->history();
-	const auto session = &history->session();
-	const auto ids = msgIds;
+	const auto session = &navigation->session();
+	const auto show = navigation->parentController()->uiShow();
 	struct State {
+		MessageIdsList ids;
+		TextWithTags comment;
+		std::shared_ptr<const Api::MergeAlbumPlan> plan;
 		FnMut<void()> submitCallback;
-		int requestsLeft = 0;
+		bool submitted = false;
 	};
 	const auto state = std::make_shared<State>();
+	state->ids = std::move(msgIds);
 	state->submitCallback = std::move(successCallback);
-	const auto weak = std::make_shared<base::weak_qptr<ShareBox>>();
-	*weak = Ui::show(Box<ShareBox>(ShareBox::Descriptor{
+	const auto prepare = [=](const TextWithTags &comment) {
+		if (!state->plan || state->comment != comment) {
+			state->comment = comment;
+			state->plan = Api::PrepareMergedAlbums(
+				session->data().idsToItems(state->ids),
+				comment,
+				true);
+		}
+		return state->plan;
+	};
+	const auto box = Ui::show(Box<ShareBox>(ShareBox::Descriptor{
 		.session = session,
 		.countMessagesCallback = [=](const TextWithTags &comment) {
-			const auto items = history->owner().idsToItems(ids);
-			const auto counts = Api::CountMergedAlbums(items);
-			return counts.media + counts.texts
-				+ ComputeSendingMessagesCount(history, { .text = &comment });
+			return prepare(comment)->content.paidMessages();
 		},
 		.submitCallback = [=](
 				std::vector<not_null<Data::Thread*>> &&result,
@@ -3851,66 +4003,40 @@ QPointer<Ui::BoxContent> ShowMergeAlbumMessagesBox(
 				TextWithTags comment,
 				Api::SendOptions options,
 				Data::ForwardOptions) {
-			if (state->requestsLeft) {
+			if (state->submitted || result.empty()) {
 				return;
 			}
-			const auto items = history->owner().idsToItems(ids);
-			if (items.empty() || result.empty()) {
+			const auto plan = prepare(comment);
+			if (plan->content.parts.empty()) {
+				show->showToast(tr::lng_merge_empty(tr::now));
 				return;
 			}
-			const auto counts = Api::CountMergedAlbums(items);
-			const auto comments = ComputeSendingMessagesCount(
-				history,
-				{ .text = &comment });
-			const auto error = GetErrorForSending(
-				result,
-				{
-					.text = &comment,
-					.messagesCount = counts.groups + counts.texts + comments,
-				});
+			const auto error = GetErrorForSending(result, {
+				.text = &comment,
+				.messagesCount = int(plan->content.parts.size()),
+			});
 			if (error.error) {
-				Api::ReportSelectedActionError(session,
-					navigation->parentController()->uiShow(),
-					tr::lng_selected_merge_forward(tr::now), error.error.text);
 				navigation->parentController()->show(
 					MakeSendErrorBox(error, result.size() > 1));
 				return;
 			} else if (!checkPaid()) {
 				return;
 			}
-			state->requestsLeft = int(result.size());
-			const auto show = navigation->parentController()->uiShow();
-			const auto progress = Api::SelectedAction::Start(session, show,
-				tr::lng_selected_merge_forward(tr::now), int(ids.size()));
-			const auto sourceLinks = std::make_shared<Api::SourceLinkTracker>(
-				session,
-				items,
-				progress);
+			auto actions = std::vector<Api::SendAction>();
 			for (const auto &thread : result) {
-				if (!comment.text.isEmpty()) {
-					auto message = Api::MessageToSend(
-						Api::SendAction(thread, options));
-					message.textWithTags = comment;
-					message.action.clearDraft = false;
-					message.action.progress = progress;
-					session->api().sendMessage(std::move(message));
+				auto &action = actions.emplace_back(thread, options);
+				if (const auto sublist = thread->asSublist();
+					sublist && sublist->parentChat()) {
+					action.replyTo.monoforumPeerId = sublist->sublistPeer()->id;
 				}
-				auto action = Api::SendAction(thread, options);
-				action.clearDraft = false;
-				action.progress = progress;
-				const auto finish = [=](Api::MergeAlbumResult) {
-					if (--state->requestsLeft) {
-						return;
-					}
-					sourceLinks->finish();
-					progress->finish();
-				};
-				Api::SendMergedAlbums(
-					action,
-					items,
-					finish,
-					sourceLinks);
 			}
+			if (!Api::SendMergedAlbums(
+					std::move(actions),
+					plan,
+					MergeResultHandler(show, plan))) {
+				return;
+			}
+			state->submitted = true;
 			if (show->valid()) {
 				show->hideLayer();
 			}
@@ -3924,7 +4050,7 @@ QPointer<Ui::BoxContent> ShowMergeAlbumMessagesBox(
 		.title = tr::lng_selected_merge_forward(),
 		.moneyRestrictionError = WriteMoneyRestrictionError,
 	}), Ui::LayerOption::CloseOther);
-	return weak->get();
+	return box.get();
 }
 
 base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(

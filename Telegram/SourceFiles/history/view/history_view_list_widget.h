@@ -1329,12 +1329,6 @@ void ForwardSelectedMessagesToSavedMessages(
 	FnMut<void()> done);
 void ConfirmForwardSelectedToSavedMessagesItems(not_null<ListWidget*> widget);
 void ConfirmMergeForwardSelectedItems(not_null<ListWidget*> widget);
-void ConfirmMergeAlbumHereSelectedItems(
-	not_null<Main::Session*> session,
-	std::shared_ptr<Ui::Show> show,
-	MessageIdsList ids,
-	Fn<void()> done);
-void ConfirmMergeAlbumHereSelectedItems(not_null<ListWidget*> widget);
 void ConfirmSendNowSelectedItems(not_null<ListWidget*> widget);
 
 [[nodiscard]] CopyRestrictionType CopyRestrictionTypeFor(

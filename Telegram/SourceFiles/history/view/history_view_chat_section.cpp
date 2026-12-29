@@ -529,7 +529,22 @@ ChatWidget::ChatWidget(
 	}, _topBar->lifetime());
 	_topBar->mergeAlbumSelectionRequest(
 	) | rpl::on_next([=] {
-		ConfirmMergeAlbumHereSelectedItems(_inner);
+		auto action = Api::SendAction(_history);
+		const auto root = _repliesRootId
+			? _repliesRootId
+			: (_history->asForum() && !_peer->isBot())
+			? Data::ForumTopic::kGeneralId
+			: MsgId();
+		action.replyTo = {
+			.messageId = root ? FullMsgId(_peer->id, root) : FullMsgId(),
+			.topicRootId = root,
+			.monoforumPeerId = _monoforumPeerId,
+		};
+		Window::MergeAlbumHere(
+			controller,
+			action,
+			_inner->getSelectedIds(),
+			crl::guard(this, [=] { clearSelected(); }));
 	}, _topBar->lifetime());
 	_topBar->clearSelectionRequest(
 	) | rpl::on_next([=] {
