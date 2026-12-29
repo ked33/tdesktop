@@ -261,7 +261,7 @@ void TabsStrip::scrollToTab(int index) {
 
 void TabsStrip::scrollTo(float64 value) {
 	_scrollTo = std::clamp(value, 0., _scrollMax * 1.);
-	_scrollAnimation.start([=] {
+	_scrollAnimation.startScroll([=] {
 		_scroll = _scrollAnimation.value(_scrollTo);
 		invalidate();
 	}, _scroll, _scrollTo, kScrollDuration, anim::easeOutCirc);

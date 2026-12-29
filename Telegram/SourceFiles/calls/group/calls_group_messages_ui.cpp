@@ -520,7 +520,7 @@ void MessagesUi::showList(const std::vector<Message> &list) {
 			return;
 		}
 		_scrollToAnimation.stop();
-		_scrollToAnimation.start([=] {
+		_scrollToAnimation.startScroll([=] {
 			_scroll->scrollToY(_scroll->scrollTopMax()
 				- _scrollToAnimation.value(0));
 		}, till - from, 0, st::slideDuration, anim::easeOutCirc);
@@ -1794,7 +1794,7 @@ void MessagesUi::highlightMessage(MsgId id) {
 		return;
 	}
 	_scrollToAnimation.stop();
-	_scrollToAnimation.start([=] {
+	_scrollToAnimation.startScroll([=] {
 		const auto i = ranges::find(_views, id, &MessageView::id);
 		if (i == end(_views)) {
 			_scrollToAnimation.stop();

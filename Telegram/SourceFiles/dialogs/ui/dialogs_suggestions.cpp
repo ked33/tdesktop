@@ -1371,7 +1371,7 @@ void Suggestions::setupTabs() {
 		if (type == anim::type::instant) {
 			_tabsScroll->scrollToX(to);
 		} else {
-			_tabsScrollAnimation.start(
+			_tabsScrollAnimation.startScroll(
 				[=](float64 v) { _tabsScroll->scrollToX(v); },
 				_tabsScroll->scrollLeft(),
 				std::min(to, _tabsScroll->scrollLeftMax()),

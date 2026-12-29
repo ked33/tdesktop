@@ -60,7 +60,12 @@ void ScrollFlight::animate(
 	_callback = std::move(callback);
 	_animationFrom = from;
 	_animationTo = to;
-	animation->start(_callback, from, to, duration, std::move(transition));
+	animation->startScroll(
+		_callback,
+		from,
+		to,
+		duration,
+		std::move(transition));
 }
 
 void ScrollFlight::frame(
@@ -170,7 +175,7 @@ bool ScrollFlight::continueFrom(int start) {
 	_progress = 0.;
 	_state = State::Continuation;
 	_animation->stop();
-	_animation->start(
+	_animation->startScroll(
 		_callback,
 		_animationFrom,
 		_animationTo,

@@ -103,6 +103,8 @@
     "lng_settings_disable_link_warning": "禁用打开链接警告",
     "lng_settings_hide_messages": "隐藏被拉黑用户的消息",
     "lng_settings_disable_premium_animation": "禁用 Premium 动画",
+    "lng_settings_smooth_scrolling": "平滑滚动动画",
+    "lng_settings_smooth_scrolling_about": "使用鼠标滚轮或在列表中跳转时平滑滚动，关闭全局动画后仍然生效。",
     "lng_settings_disable_global_search": "禁用全局搜索",
     "lng_settings_search_main_and_archive": "全局搜索同时包含主列表和已归档对话",
     "lng_settings_search_include_porn": "全局搜索包含被标记 porn 的频道和群组消息",

@@ -704,7 +704,7 @@ void LabeledEmojiScrollTabs::scrollToButton(
 		_scroll->scrollToX(target);
 		return;
 	}
-	_scrollAnimation.start([=] {
+	_scrollAnimation.startScroll([=] {
 		const auto value = _scrollAnimation.value(target);
 		_scroll->scrollToX(int(base::SafeRound(value)));
 	}, scrollLeft, target, st::slideDuration, anim::sineInOut);

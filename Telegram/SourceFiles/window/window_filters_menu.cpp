@@ -279,7 +279,7 @@ void FiltersMenu::scrollToButton(not_null<Ui::RpWidget*> widget) {
 		_scroll.scrollToY(animated);
 	};
 
-	_scrollToAnimation.start(
+	_scrollToAnimation.startScroll(
 		std::move(scroll),
 		scrollTop,
 		scrollTo,

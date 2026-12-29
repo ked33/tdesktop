@@ -16,6 +16,7 @@ https://github.com/TDesktop-x64/tdesktop/blob/dev/LEGAL
 #include "settings/settings_builder.h"
 #include "settings/settings_common.h"
 #include <ui/vertical_list.h>
+#include "ui/effects/animation_value.h"
 #include "ui/wrap/padding_wrap.h"
 #include "ui/wrap/vertical_layout.h"
 #include "ui/wrap/slide_wrap.h"
@@ -430,6 +431,22 @@ namespace Settings {
 			SetEnhancedValue("disable_premium_animation", toggled);
 			EnhancedSettings::Write();
 		}, container->lifetime());
+
+		trackSearch(
+			AddButtonWithIcon(
+				container,
+				tr::lng_settings_smooth_scrolling(),
+				st::settingsButtonNoIcon),
+			u"enhanced/smooth_scrolling"_q
+		)->toggleOn(
+			rpl::single(GetEnhancedBool(u"smooth_scrolling"_q))
+		)->toggledChanges(
+		) | rpl::on_next([](bool enabled) {
+			SetEnhancedValue(u"smooth_scrolling"_q, enabled);
+			anim::SetSmoothScrolling(enabled);
+			EnhancedSettings::Write();
+		}, container->lifetime());
+		AddDividerText(container, tr::lng_settings_smooth_scrolling_about());
 	}
 
 	void Enhanced::setupMessages(
@@ -2156,6 +2173,10 @@ namespace Settings {
 		addBool(
 			"disable_premium_animation",
 			tr::lng_settings_disable_premium_animation(tr::now));
+		addBool(
+			"smooth_scrolling",
+			tr::lng_settings_smooth_scrolling(tr::now),
+			{ tr::lng_settings_smooth_scrolling_about(tr::now) });
 		addBool(
 			"disable_global_search",
 			tr::lng_settings_disable_global_search(tr::now));

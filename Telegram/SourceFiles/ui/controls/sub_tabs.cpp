@@ -176,7 +176,7 @@ void SubTabs::setActive(int index) {
 				geometry.x() + (geometry.width() / 2) - (width() / 2),
 				0,
 				_scrollMax);
-			_scrollAnimation.start([=] {
+			_scrollAnimation.startScroll([=] {
 				_scroll = _scrollAnimation.value(_scrollTo);
 				update();
 			}, _scroll, _scrollTo, crl::time(150), anim::easeOutCirc);

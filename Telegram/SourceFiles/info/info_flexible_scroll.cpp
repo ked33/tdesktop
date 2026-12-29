@@ -95,10 +95,10 @@ void SetupFlexibleRegularScroll(
 			state->lastApplied = -1;
 			return;
 		}
-		const auto progress = std::clamp(
-			(now - state->startTime) / float64(kScrollStepTime),
-			0.,
-			1.);
+		const auto elapsed = now - state->startTime;
+		const auto progress = anim::SmoothScrolling()
+			? std::clamp(float64(elapsed) / kScrollStepTime, 0., 1.)
+			: 1.;
 		const auto value = anim::interpolate(
 			state->fromTop,
 			state->targetTop,
@@ -185,9 +185,10 @@ FlexibleScrollHelper::FlexibleScrollHelper(
 
 void FlexibleScrollHelper::setupScrollAnimation() {
 	_scrollAnimation.init([=](crl::time now) {
-		const auto progress = float64(now
-			- _scrollAnimation.started()
-			- _timeOffset) / kScrollStepTime;
+		const auto elapsed = now - _scrollAnimation.started() - _timeOffset;
+		const auto progress = anim::SmoothScrolling()
+			? float64(elapsed) / kScrollStepTime
+			: 1.;
 		const auto eased = anim::easeOutQuint(1.0, progress);
 		const auto scrollCurrent = anim::interpolate(
 			_scrollTopFrom,

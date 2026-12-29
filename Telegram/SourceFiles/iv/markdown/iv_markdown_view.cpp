@@ -977,7 +977,7 @@ void MarkdownPreviewRoot::scrollToYAnimated(int top) {
 		}
 	};
 
-	_scrollToAnimation.start(
+	_scrollToAnimation.startScroll(
 		scroll,
 		scrollTop,
 		scrollTo,

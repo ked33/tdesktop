@@ -9817,6 +9817,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_settings_disable_link_warning" = "Disable open link warning";
 "lng_settings_hide_messages" = "Hide messages from blocked user";
 "lng_settings_disable_premium_animation" = "Disable Premium Animation";
+"lng_settings_smooth_scrolling" = "Smooth Scrolling";
+"lng_settings_smooth_scrolling_about" = "Animate mouse wheel scrolling and jumps within lists even when interface animations are off.";
 "lng_settings_disable_global_search" = "Disable global search";
 "lng_settings_search_main_and_archive" = "Include main list and archived chats in global search";
 "lng_settings_search_include_porn" = "Include messages from channels and groups marked porn in global search";

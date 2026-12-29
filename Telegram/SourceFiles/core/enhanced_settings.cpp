@@ -22,6 +22,7 @@ https://github.com/TDesktop-x64/tdesktop/blob/dev/LEGAL
 #include "base/flat_set.h"
 #include "base/parse_helper.h"
 #include "facades.h"
+#include "ui/effects/animation_value.h"
 #include "ui/widgets/fields/input_field.h"
 #include "lang/lang_cloud_manager.h"
 #include "media/streaming/media_streaming_boost.h"
@@ -226,6 +227,7 @@ namespace EnhancedSettings {
 				}
 			};
 
+			ensureBool(u"smooth_scrolling"_q, true);
 			ensureBool(qsl("show_message_context_read_info"), true);
 			ensureBool(qsl("show_message_context_details"), true);
 				ensureBool(qsl("show_message_context_reply"), true);
@@ -1126,6 +1128,7 @@ namespace EnhancedSettings {
 		settings.insert(qsl("disable_link_warning"), false);
 		settings.insert(qsl("blocked_user_spoiler_mode"), false);
 		settings.insert(qsl("disable_premium_animation"), false);
+		settings.insert(u"smooth_scrolling"_q, true);
 		settings.insert(qsl("disable_global_search"), false);
 		settings.insert(qsl("search_main_and_archive"), true);
 		settings.insert(u"search_include_porn"_q, true);
@@ -1279,6 +1282,9 @@ namespace EnhancedSettings {
 		settings.insert(qsl("disable_link_warning"), GetEnhancedBool("disable_link_warning"));
 		settings.insert(qsl("blocked_user_spoiler_mode"), GetEnhancedBool("blocked_user_spoiler_mode"));
 		settings.insert(qsl("disable_premium_animation"), GetEnhancedBool("disable_premium_animation"));
+		settings.insert(
+			u"smooth_scrolling"_q,
+			GetEnhancedBool(u"smooth_scrolling"_q));
 		settings.insert(qsl("disable_global_search"), GetEnhancedBool("disable_global_search"));
 		settings.insert(qsl("search_main_and_archive"), GetEnhancedBool("search_main_and_archive"));
 		settings.insert(u"search_include_porn"_q, SearchIncludePorn());
@@ -1594,6 +1600,7 @@ namespace EnhancedSettings {
 
 		Data = std::make_unique<Manager>();
 		Data->fill();
+		anim::SetSmoothScrolling(GetEnhancedBool(u"smooth_scrolling"_q));
 		Test::VideoScrollSettings();
 		Media::Streaming::LogOnlinePlaybackProfile();
 	}
@@ -1647,6 +1654,7 @@ namespace EnhancedSettings {
 			Write();
 			return false;
 		}
+		anim::SetSmoothScrolling(GetEnhancedBool(u"smooth_scrolling"_q));
 		if (recentChatsLimitBefore != RecentChatsLimit()) {
 			RecentChatsLimitEvents().fire_copy(RecentChatsLimit());
 		}

@@ -554,7 +554,7 @@ void SuggestionsWidget::scrollTo(int value, anim::type animated) {
 	if (animated == anim::type::instant) {
 		_scrollAnimation.stop();
 	} else {
-		_scrollAnimation.start(
+		_scrollAnimation.startScroll(
 			[=] { update(); },
 			_scrollValue,
 			value,

@@ -3128,7 +3128,7 @@ void Widget::scrollToDefault(bool verytop) {
 	};
 
 	_scrollAnimationTo = scrollTo;
-	_scrollToAnimation.start(
+	_scrollToAnimation.startScroll(
 		scroll,
 		scrollTop,
 		scrollTo,
