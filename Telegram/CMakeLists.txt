@@ -3165,6 +3165,8 @@ if (APPLE AND NOT build_macstore)
 endif()
 
 if (WIN32)
+    target_link_libraries(Telegram PRIVATE dnsapi)
+
     nice_target_sources(Telegram ${src_loc}
     PRIVATE
         media/streaming/media_streaming_d3d11_frame.cpp
