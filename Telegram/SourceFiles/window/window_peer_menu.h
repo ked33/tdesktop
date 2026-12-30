@@ -22,6 +22,7 @@ struct SendOptions;
 } // namespace Api
 
 namespace Ui {
+class PopupMenu;
 class RpWidget;
 class BoxContent;
 class GenericBox;
@@ -71,6 +72,7 @@ extern const char kOptionViewProfileInChatsListContextMenu[];
 
 using PeerMenuCallback = Ui::Menu::MenuCallback;
 
+void CloseMenuForNewWindow(Ui::PopupMenu *menu = nullptr);
 void FillDialogsEntryMenu(
 	not_null<SessionController*> controller,
 	Dialogs::EntryState request,

@@ -716,11 +716,12 @@ ChatWidget::ChatWidget(
 	}, _inner->lifetime());
 
 	_inner->explicitNavigations(
-	) | rpl::filter([=](FullMsgId id) {
-		return _newsHeld
-			&& (id != FullMsgId(_history->peer->id, _newsHeld->target));
-	}) | rpl::on_next([=] {
-		cancelNewsReconcile();
+	) | rpl::on_next([=](FullMsgId id) {
+		++_navigationGeneration;
+		if (_newsHeld
+			&& id != FullMsgId(_history->peer->id, _newsHeld->target)) {
+			cancelNewsReconcile();
+		}
 	}, _inner->lifetime());
 
 	if (mode() == Mode::History && _peer->isBroadcast()) {
@@ -4159,10 +4160,17 @@ void ChatWidget::showAtPosition(
 	if (!params.fromNews) {
 		cancelNewsReconcile();
 	}
-	if (mode() == Mode::History) {
+	++_navigationGeneration;
+	const auto id = position.fullId;
+	const auto search = id.peer
+		&& IsServerMsgId(id.msg)
+		&& (params.highlight.quoteOffset == kSearchQueryOffsetHint)
+		&& !_sublist
+		&& (id.msg != _repliesRootId);
+	if (mode() == Mode::History || search) {
 		_inner->overrideInitialScroll(nullptr);
 	}
-	_lastShownAt = position.fullId;
+	_lastShownAt = id;
 	controller()->setActiveChatEntry(activeChat());
 	const auto ignore = params.silentMissingMessage
 		|| (_repliesRootId
@@ -4190,8 +4198,58 @@ void ChatWidget::showAtPosition(
 	}
 	if (params.fromNews) {
 		_inner->showAtPositionKept(position, params, std::move(done));
+	} else if (search) {
+		showSearchResult(position, params, std::move(done));
 	} else {
 		_inner->showAtPosition(position, params, std::move(done));
+	}
+}
+
+void ChatWidget::showSearchResult(
+		Data::MessagePosition position,
+		const Window::SectionShow &params,
+		Fn<void(bool)> done) {
+	const auto id = position.fullId;
+	const auto history = session().data().history(id.peer);
+	const auto ready = [=] {
+		if (const auto item = session().data().message(id)) {
+			if (_inner->viewForItem(item)) {
+				return true;
+			} else if (_replies) {
+				return _replies->contains(id.msg);
+			}
+			return history->messages().snapshot(
+				{ id.msg, 0, 0 }).messageIds.contains(id.msg);
+		}
+		return false;
+	};
+	if (ready()) {
+		_inner->showAtPosition(position, params, std::move(done), true);
+		return;
+	}
+
+	const auto generation = _navigationGeneration;
+	auto completed = crl::guard(this, [=](const MTPmessages_Messages *result) {
+		if (generation != _navigationGeneration || _lastShownAt != id) {
+			return;
+		}
+		if (ready()) {
+			_inner->showAtPosition(position, params, done, true);
+		} else if (result && Data::HistoryResponseOmits(*result, id.msg)) {
+			done(false);
+		} else {
+			controller()->showToast(tr::lng_channel_feed_failed(tr::now));
+		}
+	});
+	if (_replies) {
+		_replies->requestAround(id.msg, std::move(completed));
+	} else {
+		session().api().requestHistory(
+			history,
+			id.msg,
+			Data::LoadDirection::Around,
+			nullptr,
+			std::move(completed));
 	}
 }
 
@@ -4720,6 +4778,7 @@ void ChatWidget::restoreState(not_null<ChatMemento*> memento) {
 		.arg(memento->list()->scrollTopState().shift)
 		.arg(memento->highlightId().bare)
 		.arg(memento->fromNews()));
+	++_navigationGeneration;
 	if (mode() == Mode::History) {
 		_inner->overrideInitialScroll(nullptr);
 	}

@@ -962,7 +962,7 @@ void Filler::addNewWindow(bool addSeparator) {
 	const auto controller = _controller;
 	if (_folder) {
 		_addAction(tr::lng_context_new_window(tr::now), [=] {
-			Ui::PreventDelayedActivation();
+			CloseMenuForNewWindow();
 			controller->showInNewWindow(SeparateId(
 				SeparateType::Archive,
 				&controller->session()));
@@ -973,7 +973,7 @@ void Filler::addNewWindow(bool addSeparator) {
 		return;
 	} else if (const auto weak = base::make_weak(_sublist)) {
 		_addAction(tr::lng_context_new_window(tr::now), [=] {
-			Ui::PreventDelayedActivation();
+			CloseMenuForNewWindow();
 			if (const auto sublist = weak.get()) {
 				controller->showInNewWindow(SeparateId(
 					SeparateType::SavedSublist,
@@ -990,7 +990,7 @@ void Filler::addNewWindow(bool addSeparator) {
 			const auto history = channel->owner().history(channel);
 			const auto weak = base::make_weak(history);
 			_addAction(tr::lng_context_new_window(tr::now), [=] {
-				Ui::PreventDelayedActivation();
+				CloseMenuForNewWindow();
 				if (const auto strong = weak.get()) {
 					controller->showInNewWindow(SeparateId(
 						SeparateType::Community,
@@ -1016,7 +1016,7 @@ void Filler::addNewWindow(bool addSeparator) {
 		: _peer->owner().history(_peer);
 	const auto weak = base::make_weak(thread);
 	_addAction(tr::lng_context_new_window(tr::now), [=] {
-		Ui::PreventDelayedActivation();
+		CloseMenuForNewWindow();
 		if (const auto strong = weak.get()) {
 			const auto forum = !strong->asTopic()
 				&& peer->isForum()
@@ -2425,7 +2425,7 @@ void Filler::addViewAsMessages() {
 			}, callback, QApplication::activePopupWidget());
 			return true;
 		} else if (base::IsCtrlPressed()) {
-			Ui::PreventDelayedActivation();
+			CloseMenuForNewWindow();
 			controller->showInNewWindow(SeparateId(
 				SeparateType::Chat,
 				peer->owner().history(peer)));
@@ -5339,6 +5339,17 @@ Fn<void()> DeleteSublistHandler(
 			}
 		}
 	};
+}
+
+void CloseMenuForNewWindow(Ui::PopupMenu *menu) {
+	if (!menu) {
+		menu = dynamic_cast<Ui::PopupMenu*>(QApplication::activePopupWidget());
+	}
+	if (menu) {
+		menu->discardParentReActivate();
+		menu->hideMenu(true);
+	}
+	Ui::PreventDelayedActivation();
 }
 
 void FillDialogsEntryMenu(

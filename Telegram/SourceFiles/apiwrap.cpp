@@ -102,6 +102,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session_settings.h"
 #include "mainwidget.h"
 #include "mtproto/mtproto_config.h"
+#include "mtproto/mtproto_response.h"
 #include "settings/sections/settings_premium.h"
 #include "settings.h"
 #include "speech/speech_catalog.h"
@@ -900,11 +901,10 @@ void ApiWrap::exportMessageAsBase64(
 	}, fail);
 }
 
-QString ApiWrap::exportDirectMessageLink(
+QString ApiWrap::directMessageLink(
 		not_null<HistoryItem*> item,
 		bool inRepliesContext,
-		bool forceNonPublicLink,
-		std::optional<TimeId> videoTimestamp) {
+		bool forceNonPublicLink) const {
 	Expects(item->history()->peer->isChannel());
 
 	const auto itemId = item->fullId();
@@ -962,9 +962,25 @@ QString ApiWrap::exportDirectMessageLink(
 		return fallback();
 	}
 	const auto i = _unlikelyMessageLinks.find(itemId);
-	const auto current = (i != end(_unlikelyMessageLinks))
+	return (i != end(_unlikelyMessageLinks))
 		? i->second
 		: fallback();
+}
+
+QString ApiWrap::exportDirectMessageLink(
+		not_null<HistoryItem*> item,
+		bool inRepliesContext,
+		bool forceNonPublicLink,
+		std::optional<TimeId> videoTimestamp) {
+	const auto current = directMessageLink(
+		item,
+		inRepliesContext,
+		forceNonPublicLink);
+	if (forceNonPublicLink) {
+		return current;
+	}
+	const auto itemId = item->fullId();
+	const auto channel = item->history()->peer->asChannel();
 	request(MTPchannels_ExportMessageLink(
 		MTP_flags(inRepliesContext
 			? MTPchannels_ExportMessageLink::Flag::f_thread
@@ -3886,7 +3902,8 @@ void ApiWrap::requestHistory(
 		not_null<History*> history,
 		MsgId messageId,
 		SliceType slice,
-		Fn<void(const MTPmessages_Messages&)> received) {
+		Fn<void(const MTPmessages_Messages&)> received,
+		Fn<void(const MTPmessages_Messages*)> completed) {
 	const auto peer = history->peer;
 	const auto key = HistoryRequest{
 		peer,
@@ -3895,7 +3912,10 @@ void ApiWrap::requestHistory(
 	};
 	const auto [i, inserted] = _historyRequests.emplace(key);
 	if (received) {
-		i->second.push_back(std::move(received));
+		i->second.received.push_back(std::move(received));
+	}
+	if (completed) {
+		i->second.completed.push_back(std::move(completed));
 	}
 	if (!inserted) {
 		return;
@@ -3920,7 +3940,7 @@ void ApiWrap::requestHistory(
 				messageId,
 				slice);
 			if (callbacks) {
-				for (const auto &callback : *callbacks) {
+				for (const auto &callback : callbacks->received) {
 					callback(result);
 				}
 			}
@@ -3930,8 +3950,13 @@ void ApiWrap::requestHistory(
 				parsed.fullCount,
 				searchedRange);
 			finish();
+			if (callbacks) {
+				for (const auto &callback : callbacks->completed) {
+					callback(&result);
+				}
+			}
 		}).fail([=](const MTP::Error &error) {
-			_historyRequests.remove(key);
+			const auto callbacks = _historyRequests.take(key);
 			if (error.type() == u"CHANNEL_PRIVATE"_q
 				&& peer->isChannel()
 				&& peer->asChannel()->invitePeekExpires()) {
@@ -3940,6 +3965,10 @@ void ApiWrap::requestHistory(
 				|| error.type() == u"CHANNEL_PUBLIC_GROUP_NA"_q
 				|| error.type() == u"USER_BANNED_IN_CHANNEL"_q) {
 				history->owner().notifyHistoryAccessLost(history);
+			} else if (callbacks && !MTP::IgnoreError(error)) {
+				for (const auto &callback : callbacks->completed) {
+					callback(nullptr);
+				}
 			}
 			finish();
 		}).send();

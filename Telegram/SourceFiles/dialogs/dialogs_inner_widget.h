@@ -215,6 +215,7 @@ public:
 	void scrollToEntry(const RowDescriptor &entry);
 	void scrollToCurrentSearchResult();
 	[[nodiscard]] bool hasCurrentSearchResult() const;
+	[[nodiscard]] int searchControlsBottom() const;
 	[[nodiscard]] bool currentSearchResultInView() const;
 
 	[[nodiscard]] Data::Folder *shownFolder() const;
@@ -583,6 +584,7 @@ private:
 	[[nodiscard]] bool archiveSearchActive() const;
 	[[nodiscard]] bool communitySearchActive() const;
 	void updateSearchIn();
+	void copySearchResultLinks();
 	void repaintSearchResult(int index);
 	void repaintSearchResult(FullMsgId id);
 	void repaintPreviewResult(FullMsgId id);

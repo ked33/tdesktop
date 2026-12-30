@@ -15,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/call_delayed.h"
 #include "base/flat_set.h"
 #include "base/options.h"
+#include "base/qt/qt_key_modifiers.h"
 #include "boxes/filters/edit_filter_box.h"
 #include "boxes/peers/edit_forum_topic_box.h"
 #include "boxes/contacts_box.h"
@@ -101,7 +102,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/labels.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/widgets/scroll_area.h"
-#include "ui/delayed_activation.h"
 #include "ui/dynamic_thumbnails.h"
 #include "ui/painter.h"
 #include "ui/rect.h"
@@ -128,7 +128,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <QtWidgets/QApplication>
 #include <QtCore/QMimeData>
+#include <QtGui/QClipboard>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace Dialogs {
 namespace {
@@ -4600,11 +4602,13 @@ void InnerWidget::fillFoundMessageMenu(
 	}
 	const auto addAction = Ui::Menu::CreateAddActionCallback(menu);
 	const auto openInNewWindow = [=] {
-		const auto item = owner->message(itemId);
+		clearPendingSearchResultClick();
+		const auto weak = base::make_weak(this);
+		Window::CloseMenuForNewWindow(menu);
+		const auto item = weak ? owner->message(itemId) : nullptr;
 		if (!item) {
 			return;
 		}
-		Ui::PreventDelayedActivation();
 		const auto topic = item->topic();
 		const auto key = topic ? Key(topic) : Key(item->history());
 		_chosenRow.fire({
@@ -4617,6 +4621,19 @@ void InnerWidget::fillFoundMessageMenu(
 		tr::lng_context_new_window(tr::now),
 		openInNewWindow,
 		&st::menuIconNewWindow);
+	if (GetEnhancedBool("show_message_context_copy_link")
+		&& item->hasDirectLink()
+		&& !IsAnchoredEphemeral(item)) {
+		addAction(tr::lng_context_copy_link(tr::now), [=] {
+			const auto current = owner->message(itemId);
+			if (current && !IsAnchoredEphemeral(current)) {
+				HistoryView::CopyPostLink(
+					_controller,
+					itemId,
+					HistoryView::Context::History);
+			}
+		}, &st::menuIconLink);
+	}
 	const auto separated = std::make_shared<bool>(false);
 	const auto addChatAction = [=](Ui::Menu::MenuCallback::Args &&args) {
 		if (!*separated) {
@@ -5622,6 +5639,7 @@ InnerWidget::~InnerWidget() {
 }
 
 void InnerWidget::clearSearchResults(bool alsoPeerSearchResults) {
+	clearPendingSearchResultClick();
 	if (alsoPeerSearchResults) {
 		clearPeerSearchResults();
 	}
@@ -6555,6 +6573,10 @@ void InnerWidget::refresh(bool toTop) {
 		return refreshWithCollapsedRows(toTop);
 	}
 	refreshEmpty();
+	if (_searchIn) {
+		_searchIn->setCopyLinksEnabled(
+			!_searchWaiting && !_searchResults.empty());
+	}
 	if (_searchTags) {
 		_searchTagsLeft = st::dialogsFilterSkip
 			+ st::dialogsFilterPadding.x();
@@ -6895,6 +6917,42 @@ bool InnerWidget::communitySearchActive() const {
 			|| !QStringView(_searchState.query).trimmed().isEmpty());
 }
 
+void InnerWidget::copySearchResultLinks() {
+	if (_searchWaiting || _searchResults.empty()) {
+		return;
+	}
+	const auto privateLinks = base::IsCtrlPressed();
+	auto seen = std::unordered_set<FullMsgId>();
+	auto links = QStringList();
+	for (const auto &row : _searchResults) {
+		const auto item = row->item();
+		if (seen.emplace(item->fullId()).second
+			&& item->hasDirectLink()
+			&& !IsAnchoredEphemeral(item)) {
+			auto link = session().api().directMessageLink(
+				item,
+				false,
+				privateLinks);
+			if (!link.isEmpty()) {
+				links.push_back(std::move(link));
+			}
+		}
+	}
+	const auto skipped = QString::number(
+		int(_searchResults.size()) - links.size());
+	if (links.isEmpty()) {
+		_controller->showToast(tr::lng_search_no_links(
+			tr::now,
+			lt_skipped, skipped));
+		return;
+	}
+	QGuiApplication::clipboard()->setText(links.join('\n'));
+	_controller->showToast(tr::lng_search_links_copied(
+		tr::now,
+		lt_copied, QString::number(links.size()),
+		lt_skipped, skipped));
+}
+
 void InnerWidget::updateSearchIn() {
 	if (_searchResultsOnlyTitle
 		|| (!_searchState.inChat
@@ -6908,6 +6966,9 @@ void InnerWidget::updateSearchIn() {
 	} else if (!_searchIn) {
 		_searchIn = std::make_unique<ChatSearchIn>(this);
 		_searchIn->show();
+		_searchIn->copyLinksRequests() | rpl::on_next([=] {
+			copySearchResultLinks();
+		}, _searchIn->lifetime());
 		_searchIn->changeFromRequests() | rpl::start_to_stream(
 			_changeSearchFromRequests,
 			_searchIn->lifetime());
@@ -7041,6 +7102,7 @@ bool InnerWidget::computeSearchWithPostsPreview() const {
 }
 
 void InnerWidget::clearFilter() {
+	clearPendingSearchResultClick();
 	if (_state == WidgetState::Filtered
 		|| _searchState.inChat
 		|| archiveSearchActive()
@@ -7211,6 +7273,12 @@ void InnerWidget::scrollToFilteredSelected() {
 			+ (_searchedSelected ? 0 : st::searchedBarHeight);
 		scrollToItem(from, height);
 	}
+}
+
+int InnerWidget::searchControlsBottom() const {
+	return _searchIn
+		? (_searchIn->y() + _searchIn->height() - _visibleTop)
+		: 0;
 }
 
 bool InnerWidget::hasCurrentSearchResult() const {

@@ -1153,8 +1153,12 @@ void Widget::chosenRow(const ChosenRow &row) {
 			Window::SectionShow::Way::ClearStack);
 		params.highlight = Window::SearchHighlightId(_searchState.query);
 		if (row.newWindow) {
-			controller()->showInNewWindow(peer, showAtMsgId);
+			const auto weak = base::make_weak(this);
 			closeSuggestions();
+			if (!weak) {
+				return;
+			}
+			controller()->showInNewWindow(peer, showAtMsgId);
 		} else {
 			controller()->showThread(history, showAtMsgId, params);
 			hideChildList();
@@ -1843,13 +1847,14 @@ void Widget::updateScrollButtonsPosition() {
 	if (bottomHidden != _scrollToBottom->isHidden()) {
 		_scrollToBottom->setVisible(!bottomHidden);
 	}
-	const auto current = anim::interpolate(
-		-_scrollToCurrent->height(),
-		st::historyToDownPosition.y(),
-		_scrollToCurrentShown.value(_scrollToCurrentIsShown ? 1. : 0.));
-	_scrollToCurrent->moveToRight(
+	const auto right = anim::interpolate(
+		-_scrollToCurrent->width(),
 		st::historyToDownPosition.x(),
-		current);
+		_scrollToCurrentShown.value(_scrollToCurrentIsShown ? 1. : 0.));
+	const auto current = std::max(
+		st::historyToDownPosition.y(),
+		_inner->searchControlsBottom() + st::dialogsSearchInDownSkip);
+	_scrollToCurrent->moveToRight(right, current);
 	const auto currentHidden
 		= !_scrollToCurrentIsShown && !_scrollToCurrentShown.animating();
 	if (currentHidden != _scrollToCurrent->isHidden()) {
@@ -4782,6 +4787,9 @@ void Widget::listScrollUpdated() {
 	const auto scrollTop = _scroll->scrollTop();
 	_inner->setVisibleTopBottom(scrollTop, scrollTop + _scroll->height());
 	updateScrollButtonsVisibility();
+	if (_scrollToCurrentIsShown || _scrollToCurrentShown.animating()) {
+		updateScrollButtonsPosition();
+	}
 
 	// Fix button rendering glitch, Qt bug with WA_OpaquePaintEvent widgets.
 	_scrollToTop->update();

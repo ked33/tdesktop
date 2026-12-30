@@ -41,6 +41,11 @@ public:
 		int limitBefore,
 		int limitAfter);
 
+	[[nodiscard]] bool contains(MsgId id) const;
+	void requestAround(
+		MsgId id,
+		Fn<void(const MTPmessages_Messages*)> completed = nullptr);
+
 	[[nodiscard]] rpl::producer<int> fullCount() const;
 	[[nodiscard]] rpl::producer<std::optional<int>> maybeFullCount() const;
 
@@ -95,7 +100,6 @@ private:
 		not_null<HistoryItem*> root,
 		not_null<MessagesSlice*> slice);
 	bool processMessagesIsEmpty(const MTPmessages_Messages &result);
-	void loadAround(MsgId id);
 	void loadBefore();
 	void loadAfter();
 
@@ -118,6 +122,7 @@ private:
 	rpl::event_stream<> _listChanges;
 	rpl::event_stream<> _instantChanges;
 	std::optional<MsgId> _loadingAround;
+	std::vector<Fn<void(const MTPmessages_Messages*)>> _aroundCallbacks;
 	rpl::variable<std::optional<int>> _unreadCount;
 	MsgId _inboxReadTillId = 0;
 	MsgId _outboxReadTillId = 0;

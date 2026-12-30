@@ -22,6 +22,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item_helpers.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
+#include "mtproto/mtproto_response.h"
 #include "window/notifications_manager.h"
 
 namespace Data {
@@ -400,7 +401,7 @@ bool RepliesList::buildFromData(not_null<Viewer*> viewer) {
 		|| (!around && _skippedAfter != 0)
 		|| (around > _list.front() && _skippedAfter != 0)
 		|| (around > 0 && around < _list.back() && _skippedBefore != 0)) {
-		loadAround(around);
+		requestAround(around);
 		return false;
 	}
 	const auto i = around
@@ -551,10 +552,22 @@ HistoryItem *RepliesList::lookupRoot() {
 	return _history->owner().message(_history->peer->id, _rootId);
 }
 
-void RepliesList::loadAround(MsgId id) {
+bool RepliesList::contains(MsgId id) const {
+	return ranges::binary_search(_list, id, std::greater<>());
+}
+
+void RepliesList::requestAround(
+		MsgId id,
+		Fn<void(const MTPmessages_Messages*)> completed) {
 	Expects(!_creating);
 
-	if (_loadingAround && *_loadingAround == id) {
+	if (_loadingAround != id) {
+		_aroundCallbacks.clear();
+	}
+	if (completed) {
+		_aroundCallbacks.push_back(std::move(completed));
+	}
+	if (_loadingAround == id) {
 		return;
 	}
 	histories().cancelRequest(base::take(_beforeId));
@@ -574,6 +587,7 @@ void RepliesList::loadAround(MsgId id) {
 		)).done([=](const MTPmessages_Messages &result) {
 			_beforeId = 0;
 			_loadingAround = std::nullopt;
+			const auto callbacks = base::take(_aroundCallbacks);
 			finish();
 
 			if (!id) {
@@ -594,10 +608,26 @@ void RepliesList::loadAround(MsgId id) {
 				}
 			}
 			checkReadTillEnd();
-		}).fail([=] {
+			for (const auto &callback : callbacks) {
+				callback(&result);
+			}
+		}).fail([=](const MTP::Error &error) {
 			_beforeId = 0;
 			_loadingAround = std::nullopt;
+			const auto callbacks = base::take(_aroundCallbacks);
 			finish();
+			if (callbacks.empty() || MTP::IgnoreError(error)) {
+				return;
+			}
+			if (error.type() == u"CHANNEL_PRIVATE"_q
+				|| error.type() == u"CHANNEL_PUBLIC_GROUP_NA"_q
+				|| error.type() == u"USER_BANNED_IN_CHANNEL"_q) {
+				_history->owner().notifyHistoryAccessLost(_history);
+			} else {
+				for (const auto &callback : callbacks) {
+					callback(nullptr);
+				}
+			}
 		}).send();
 	};
 	_loadingAround = id;
@@ -610,8 +640,11 @@ void RepliesList::loadAround(MsgId id) {
 void RepliesList::loadBefore() {
 	Expects(!_list.empty());
 
-	if (_loadingAround) {
+	if (!_aroundCallbacks.empty()) {
+		return;
+	} else if (_loadingAround) {
 		histories().cancelRequest(base::take(_beforeId));
+		_loadingAround = std::nullopt;
 	} else if (_beforeId) {
 		return;
 	}

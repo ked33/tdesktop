@@ -201,6 +201,10 @@ public:
 		Fn<void()> callback);
 
 	void requestMessageData(PeerData *peer, MsgId msgId, Fn<void()> done);
+	[[nodiscard]] QString directMessageLink(
+		not_null<HistoryItem*> item,
+		bool inRepliesContext,
+		bool forceNonPublicLink = false) const;
 	QString exportDirectMessageLink(
 		not_null<HistoryItem*> item,
 		bool inRepliesContext,
@@ -370,7 +374,8 @@ public:
 		not_null<History*> history,
 		MsgId messageId,
 		SliceType slice,
-		Fn<void(const MTPmessages_Messages&)> received = nullptr);
+		Fn<void(const MTPmessages_Messages&)> received = nullptr,
+		Fn<void(const MTPmessages_Messages*)> completed = nullptr);
 	void requestSharedMedia(
 		not_null<PeerData*> peer,
 		MsgId topicRootId,
@@ -843,9 +848,11 @@ private:
 			const HistoryRequest&,
 			const HistoryRequest&) = default;
 	};
-	base::flat_map<
-		HistoryRequest,
-		std::vector<Fn<void(const MTPmessages_Messages&)>>> _historyRequests;
+	struct HistoryCallbacks {
+		std::vector<Fn<void(const MTPmessages_Messages&)>> received;
+		std::vector<Fn<void(const MTPmessages_Messages*)>> completed;
+	};
+	base::flat_map<HistoryRequest, HistoryCallbacks> _historyRequests;
 
 	struct GlobalMediaRequest {
 		SharedMediaType mediaType = {};

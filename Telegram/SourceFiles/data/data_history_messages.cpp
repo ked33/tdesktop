@@ -483,6 +483,17 @@ void AppendHistoryHeldMessages(
 
 } // namespace
 
+bool HistoryResponseOmits(const MTPmessages_Messages &result, MsgId target) {
+	const auto answered = HistoryAnsweredIds(result);
+	return answered && HistoryReceivedOmits({
+		.messageIds = &*answered,
+		.searchedRange = Api::HistoryRequestCoverage(
+			target,
+			LoadDirection::Around,
+			*answered),
+	}, target);
+}
+
 void HistoryMessages::addNew(MsgId messageId) {
 	_chat.addNew(messageId);
 }

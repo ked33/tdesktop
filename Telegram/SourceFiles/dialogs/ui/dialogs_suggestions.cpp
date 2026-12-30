@@ -64,7 +64,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/shadow.h"
 #include "ui/wrap/slide_wrap.h"
 #include "ui/wrap/vertical_layout.h"
-#include "ui/delayed_activation.h"
 #include "ui/dynamic_thumbnails.h"
 #include "ui/painter.h"
 #include "ui/search_field_controller.h"
@@ -195,11 +194,15 @@ void FillEntryMenu(
 	const auto community = channel && channel->isCommunity();
 	const auto group = peer->isChat() || peer->isMegagroup();
 
+	const auto close = descriptor.closeCallback;
 	add(tr::lng_context_new_window(tr::now), [=] {
-		Ui::PreventDelayedActivation();
-		controller->showInNewWindow(peer);
-		if (descriptor.closeCallback) {
-			descriptor.closeCallback();
+		const auto weak = base::make_weak(controller);
+		Window::CloseMenuForNewWindow();
+		if (close) {
+			close();
+		}
+		if (const auto strong = weak.get()) {
+			strong->showInNewWindow(peer);
 		}
 	}, &st::menuIconNewWindow);
 	Window::AddSeparatorAndShiftUp(add);
@@ -657,9 +660,13 @@ void Suggestions::ObjectListController::rowClicked(
 
 void Suggestions::ObjectListController::rowMiddleClicked(
 		not_null<PeerListRow*> row) {
-	window()->showInNewWindow(row->peer());
-	if (_closeCallback) {
-		_closeCallback();
+	const auto controller = base::make_weak(window());
+	const auto peer = row->peer();
+	if (const auto close = _closeCallback) {
+		close();
+	}
+	if (const auto strong = controller.get()) {
+		strong->showInNewWindow(peer);
 	}
 }
 
@@ -1145,8 +1152,8 @@ base::unique_qptr<Ui::PopupMenu> RecentAppsController::rowContextMenu(
 		.removeOneText = tr::lng_recent_remove(tr::now),
 		.removeOne = removeOne,
 		.closeCallback = crl::guard(this, [=] {
-			if (_closeCallback) {
-				_closeCallback();
+			if (const auto close = _closeCallback) {
+				close();
 			}
 		}),
 	});
@@ -2075,8 +2082,12 @@ void Suggestions::showSearchResult(
 		Window::SectionShow::Way::ClearStack);
 	params.highlight = Window::SearchHighlightId(query);
 	if (row.newWindow) {
-		_controller->showInNewWindow(history->peer, showAtMsgId);
+		const auto controller = base::make_weak(_controller);
+		const auto peer = history->peer;
 		_closeRequests.fire({});
+		if (const auto strong = controller.get()) {
+			strong->showInNewWindow(peer, showAtMsgId);
+		}
 	} else {
 		_controller->showThread(history, showAtMsgId, params);
 	}

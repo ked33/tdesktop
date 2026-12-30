@@ -405,6 +405,7 @@ public:
 	std::optional<int> scrollTopForPosition(
 		Data::MessagePosition position) const;
 	[[nodiscard]] Fn<Element*(const HistoryItem*)> viewLookup() const;
+	[[nodiscard]] Element *viewForItem(const HistoryItem *item) const;
 	Element *viewByPosition(Data::MessagePosition position) const;
 	std::optional<int> scrollTopForView(not_null<Element*> view) const;
 	[[nodiscard]] bool animatedScrolling() const;
@@ -417,7 +418,8 @@ public:
 	void showAtPosition(
 		Data::MessagePosition position,
 		const Window::SectionShow &params,
-		Fn<void(bool found)> done = nullptr);
+		Fn<void(bool found)> done = nullptr,
+		bool exact = false);
 	void showAtPositionKept(
 		Data::MessagePosition position,
 		const Window::SectionShow &params,
@@ -817,7 +819,8 @@ private:
 	bool showAtPositionNow(
 		Data::MessagePosition position,
 		const Window::SectionShow &params,
-		Fn<void(bool found)> done);
+		Fn<void(bool found)> done,
+		bool exact = false);
 	[[nodiscard]] Element *keptView() const;
 	[[nodiscard]] int keptRoom() const;
 	[[nodiscard]] std::optional<int> keptScrollTop() const;
@@ -828,7 +831,6 @@ private:
 	Ui::ChatPaintContext preparePaintContext(const QRect &clip) const;
 
 	Element *viewForItem(FullMsgId itemId) const;
-	Element *viewForItem(const HistoryItem *item) const;
 	not_null<Element*> enforceViewForItem(
 		not_null<HistoryItem*> item,
 		ViewsMap &old);
@@ -1169,6 +1171,7 @@ private:
 	Ui::Animations::Simple _scrollToAnimation;
 	bool _scrollToBottomAnimation = false;
 	Fn<bool()> _overrideInitialScroll;
+	FullMsgId _pendingSearchTarget;
 	std::optional<KeptPosition> _kept;
 
 	bool _scrollInited = false;

@@ -363,6 +363,12 @@ dialogsCancelSearchInPeer: IconButton(dialogsMenuToggle) {
 	rippleAreaPosition: point(3px, 3px);
 	rippleAreaSize: 34px;
 }
+dialogsCopySearchLinks: IconButton(dialogsCancelSearchInPeer) {
+	icon: icon {{ "menu/link", dialogsMenuIconFg }};
+	iconOver: icon {{ "menu/link", dialogsMenuIconFgOver }};
+	iconPosition: point(-1px, -1px);
+}
+dialogsCopySearchLinksDisabled: icon {{ "menu/link", menuFgDisabled }};
 dialogsCancelSearch: CrossButton {
 	width: 35px;
 	height: 35px;

@@ -1542,6 +1542,7 @@ void ListWidget::showAroundPosition(
 }
 
 void ListWidget::overrideInitialScroll(Fn<bool()> callback) {
+	_pendingSearchTarget = {};
 	_overrideInitialScroll = std::move(callback);
 }
 
@@ -1567,7 +1568,11 @@ bool ListWidget::jumpToBottomInsteadOfUnread() const {
 void ListWidget::showAtPosition(
 		Data::MessagePosition position,
 		const Window::SectionShow &params,
-		Fn<void(bool found)> done) {
+		Fn<void(bool found)> done,
+		bool exact) {
+	if (_pendingSearchTarget) {
+		overrideInitialScroll(nullptr);
+	}
 	clearKeptPosition();
 	const auto showAtUnread = (position == Data::UnreadMessagePosition);
 	MEDIA_NAVIGATION_LOG(("list.show %1 target=%2 unread=%3 newest=%4")
@@ -1598,7 +1603,10 @@ void ListWidget::showAtPosition(
 			checkUnreadBarCreation();
 			return showAtPositionNow(position, params, done);
 		});
-	} else if (!showAtPositionNow(position, params, done)) {
+	} else if (!showAtPositionNow(position, params, done, exact)) {
+		if (exact) {
+			_pendingSearchTarget = position.fullId;
+		}
 		const auto targetAbove = isBelowPosition(position);
 		const auto targetBelow = isAbovePosition(position);
 		showAroundPosition(position, [=] {
@@ -1612,7 +1620,7 @@ void ListWidget::showAtPosition(
 						"position-transition");
 				}
 			}
-			return showAtPositionNow(position, params, done);
+			return showAtPositionNow(position, params, done, exact);
 		});
 	}
 }
@@ -1653,12 +1661,24 @@ bool ListWidget::unreadBelowVisibleBottom(
 bool ListWidget::showAtPositionNow(
 		Data::MessagePosition position,
 		const Window::SectionShow &params,
-		Fn<void(bool found)> done) {
+		Fn<void(bool found)> done,
+		bool exact) {
 	_explicitNavigations.fire(position.fullId.peer
 		? position.fullId
 		: FullMsgId());
 	clearKeptPosition();
-	auto scrollTop = scrollTopForPosition(position);
+	const auto resolveTop = [&]() -> std::optional<int> {
+		if (!exact) {
+			return scrollTopForPosition(position);
+		}
+		if (_visibleTop < _visibleBottom) {
+			if (const auto view = viewForItem(position.fullId)) {
+				return scrollTopForView(view);
+			}
+		}
+		return std::nullopt;
+	};
+	auto scrollTop = resolveTop();
 	if (!scrollTop.has_value()) {
 		return false;
 	}
@@ -1670,8 +1690,10 @@ bool ListWidget::showAtPositionNow(
 			|| (item && item->groupId());
 		highlightMessage(position.fullId, params.highlight);
 		if (mayScrollToPart) {
-			scrollTop = scrollTopForPosition(position);
-			Assert(scrollTop.has_value());
+			scrollTop = resolveTop();
+			if (!scrollTop) {
+				return false;
+			}
 		}
 	}
 	const auto attachTo = (position != Data::UnreadMessagePosition)
@@ -1688,6 +1710,9 @@ bool ListWidget::showAtPositionNow(
 		const auto found = !position.fullId.peer
 			|| !IsServerMsgId(position.fullId.msg)
 			|| viewForItem(position.fullId);
+		if (exact && !found) {
+			return false;
+		}
 		done(found);
 	}
 	return true;
@@ -1763,7 +1788,10 @@ void ListWidget::restoreScrollState() {
 		return;
 	}
 	auto overridden = false;
-	if (_overrideInitialScroll) {
+	const auto waiting = _pendingSearchTarget
+		&& (_visibleTop >= _visibleBottom || !viewForItem(_pendingSearchTarget));
+	if (_overrideInitialScroll && !waiting) {
+		_pendingSearchTarget = {};
 		// an animated jump starts from the old viewport, not its stale offset
 		applyScrollTopState();
 		overridden = base::take(_overrideInitialScroll)();
@@ -1859,7 +1887,8 @@ not_null<Element*> ListWidget::enforceViewForItem(
 }
 
 void ListWidget::updateAroundPositionFromNearest(int nearestIndex) {
-	if (nearestIndex < 0) {
+	if (nearestIndex < 0
+		|| (_pendingSearchTarget && !viewForItem(_pendingSearchTarget))) {
 		_aroundIndex = -1;
 		return;
 	}
@@ -2021,6 +2050,11 @@ void ListWidget::visibleTopBottomUpdated(
 }
 
 void ListWidget::applyUpdatedScrollState() {
+	if (_pendingSearchTarget
+		&& _visibleTop < _visibleBottom
+		&& viewForItem(_pendingSearchTarget)) {
+		restoreScrollState();
+	}
 	if (std::exchange(_selectionScrollUpdatePending, false)) {
 		updateSelectionAfterScroll();
 	}
@@ -3515,6 +3549,9 @@ void ListWidget::saveState(not_null<ListMemento*> memento) {
 }
 
 void ListWidget::restoreState(not_null<ListMemento*> memento) {
+	if (_pendingSearchTarget) {
+		overrideInitialScroll(nullptr);
+	}
 	clearKeptPosition();
 	_aroundPosition = memento->aroundPosition();
 	_aroundIndex = -1;
@@ -7467,6 +7504,9 @@ void ListWidget::showItemHighlight(not_null<HistoryItem*> item) {
 		Window::SectionShow::Way::Forward
 	};
 	params.animated = anim::type::normal;
+	if (_pendingSearchTarget) {
+		overrideInitialScroll(nullptr);
+	}
 	if (!showAtPositionNow(position, params, nullptr)) {
 		showAroundPosition(position, [=, this] {
 			return showAtPositionNow(position, params, nullptr);

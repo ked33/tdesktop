@@ -363,6 +363,10 @@ private:
 		FullMsgId originItemId,
 		const Window::SectionShow &params,
 		std::optional<TimeId> videoTimestamp = std::nullopt);
+	void showSearchResult(
+		Data::MessagePosition position,
+		const Window::SectionShow &params,
+		Fn<void(bool)> done);
 	void finishSending(const Api::SendOptions &options);
 	void setupSendingLanding();
 	[[nodiscard]] bool showsSendingItem(not_null<HistoryItem*> item) const;
@@ -632,6 +636,7 @@ private:
 	InfoTooltip _topToast;
 
 	FullMsgId _lastShownAt;
+	uint64 _navigationGeneration = 0;
 	std::shared_ptr<Data::HistoryHeldMessages> _newsHeld;
 	HistoryView::CornerButtons _cornerButtons;
 	std::unique_ptr<Controls::StashManager> _stash;

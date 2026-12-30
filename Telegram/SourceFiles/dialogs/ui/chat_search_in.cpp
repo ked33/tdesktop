@@ -289,6 +289,21 @@ void ChatSearchIn::apply(
 	resizeToWidth(width());
 }
 
+void ChatSearchIn::setCopyLinksEnabled(bool enabled) {
+	const auto copy = _in.copyLinks.get();
+	if (!copy || copy->isDisabled() == !enabled) {
+		return;
+	}
+	copy->setDisabled(!enabled);
+	copy->setPointerCursor(enabled);
+	const auto icon = enabled ? nullptr : &st::dialogsCopySearchLinksDisabled;
+	copy->setIconOverride(icon, icon);
+}
+
+rpl::producer<> ChatSearchIn::copyLinksRequests() const {
+	return _copyLinksRequests.events();
+}
+
 rpl::producer<> ChatSearchIn::cancelInRequests() const {
 	return _in.cancelRequests.events();
 }
@@ -388,6 +403,7 @@ void ChatSearchIn::updateSection(
 	}
 	if (!image) {
 		if (section->outer) {
+			section->copyLinks = nullptr;
 			section->cancel = nullptr;
 			section->shadow = nullptr;
 			section->outer = nullptr;
@@ -420,12 +436,16 @@ void ChatSearchIn::updateSection(
 				section->image->image(size));
 
 			const auto x = left + size + st::dialogsSearchInSkip;
-			const auto available = outer
+			const auto available = std::max(0, outer
 				- st::dialogsSearchInSkip
 				- section->cancel->width()
+				- (section->copyLinks ? section->copyLinks->width() : 0)
 				- 2 * st::dialogsSearchInDownSkip
 				- st::dialogsSearchInDown.width()
-				- x;
+				- x);
+			if (!available) {
+				return;
+			}
 			const auto use = std::min(section->text.maxWidth(), available);
 			const auto iconx = x + use + st::dialogsSearchInDownSkip;
 			const auto icony = st::dialogsSearchInDownTop;
@@ -442,14 +462,34 @@ void ChatSearchIn::updateSection(
 		section->shadow = std::make_unique<Ui::PlainShadow>(this);
 		section->shadow->show();
 
-		const auto st = &st::dialogsCancelSearchInPeer;
-		section->cancel = std::make_unique<Ui::IconButton>(raw, *st);
+		if (section == &_in) {
+			section->copyLinks = std::make_unique<Ui::IconButton>(
+				raw,
+				st::dialogsCopySearchLinks);
+			const auto copy = section->copyLinks.get();
+			const auto label = tr::lng_search_copy_links(tr::now);
+			copy->setToolTip(label);
+			copy->setAccessibleName(label);
+			copy->setClickedCallback([=] {
+				if (!copy->isDisabled()) {
+					_copyLinksRequests.fire({});
+				}
+			});
+			setCopyLinksEnabled(false);
+			copy->show();
+		}
+		section->cancel = std::make_unique<Ui::IconButton>(
+			raw,
+			st::dialogsCancelSearchInPeer);
 		section->cancel->setAccessibleName(tr::lng_cancel(tr::now));
 		section->cancel->show();
 		raw->sizeValue() | rpl::on_next([=](QSize size) {
 			const auto left = size.width() - section->cancel->width();
-			const auto top = (size.height() - st->height) / 2;
+			const auto top = (size.height() - section->cancel->height()) / 2;
 			section->cancel->moveToLeft(left, top);
+			if (const auto copy = section->copyLinks.get()) {
+				copy->moveToLeft(left - copy->width(), top);
+			}
 		}, section->cancel->lifetime());
 		section->cancel->clicks() | rpl::to_empty | rpl::start_to_stream(
 			section->cancelRequests,

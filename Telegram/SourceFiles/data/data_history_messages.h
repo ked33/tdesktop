@@ -32,6 +32,10 @@ struct HistoryHeldMessages {
 	bool reconcileAllowed = false;
 };
 
+[[nodiscard]] bool HistoryResponseOmits(
+	const MTPmessages_Messages &result,
+	MsgId target);
+
 class HistoryMessages final {
 public:
 	void addNew(MsgId messageId);

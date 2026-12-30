@@ -51,6 +51,8 @@ public:
 		std::shared_ptr<Ui::DynamicImage> fromUserpic,
 		QString fromName);
 
+	void setCopyLinksEnabled(bool enabled);
+	[[nodiscard]] rpl::producer<> copyLinksRequests() const;
 	[[nodiscard]] rpl::producer<> cancelInRequests() const;
 	[[nodiscard]] rpl::producer<> cancelFromRequests() const;
 	[[nodiscard]] rpl::producer<> changeFromRequests() const;
@@ -60,6 +62,7 @@ private:
 	struct Section {
 		std::unique_ptr<Ui::RpWidget> outer;
 		std::unique_ptr<Ui::IconButton> cancel;
+		std::unique_ptr<Ui::IconButton> copyLinks;
 		std::unique_ptr<Ui::PlainShadow> shadow;
 		std::shared_ptr<Ui::DynamicImage> image;
 		Ui::Text::String text;
@@ -81,6 +84,7 @@ private:
 
 	Section _in;
 	Section _from;
+	rpl::event_stream<> _copyLinksRequests;
 	rpl::variable<ChatSearchTab> _active;
 
 	base::unique_qptr<Ui::PopupMenu> _menu;
