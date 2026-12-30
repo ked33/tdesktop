@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_sending.h"
 #include "api/api_text_entities.h"
 #include "apiwrap.h"
+#include "base/algorithm.h"
 #include "base/flat_set.h"
 #include "base/random.h"
 #include "base/unixtime.h"
@@ -244,12 +245,15 @@ void SendMergeGroup(
 			done(result, 0, 0);
 			return;
 		}
-		const auto cleanup = SelectedAction::Start(session, nullptr, {}, count);
+		const auto stage = (result == Outcome::Sent)
+			? tr::lng_selected_action_fallback_cleanup(tr::now)
+			: tr::lng_selected_action_delete(tr::now);
+		const auto cleanup = action.progress->startMergeCleanup(session, stage, count);
 		session->data().histories().deleteMessages(
 			copies,
 			true,
 			cleanup,
-			tr::lng_selected_action_fallback_cleanup(tr::now));
+			stage);
 		cleanup->afterRequests([=] {
 			done(result, count, cleanup->unconfirmed());
 		});
@@ -316,6 +320,11 @@ void SendMergeGroup(
 				}
 			}
 		};
+		const auto tracked = fallback->attempted
+			? action.progress->add(tr::lng_selected_action_fallback_merge(tr::now), 0)
+			: action.progress->add(
+				tr::lng_selected_action_merge(tr::now),
+				int(requests.size()));
 		if (!multi) {
 			const auto &item = requests.front();
 			const auto inputMedia = fallback->attempted
@@ -384,7 +393,7 @@ void SendMergeGroup(
 					SuggestToMTP(action.options.suggest)
 				), [=](const MTPUpdates &result, const MTP::Response &response) {
 					finishOk(result);
-				}, retryOrFail);
+				}, retryOrFail, tracked);
 			return;
 		}
 
@@ -439,7 +448,7 @@ void SendMergeGroup(
 				MTP_long(batchStarsPaid)
 			), [=](const MTPUpdates &result, const MTP::Response &response) {
 				finishOk(result);
-			}, retryOrFail);
+			}, retryOrFail, tracked);
 	};
 	performRequest(performRequest, false);
 }
@@ -614,9 +623,18 @@ struct MergeOperation final : std::enable_shared_from_this<MergeOperation> {
 	std::shared_ptr<const MergeAlbumPlan> plan;
 	std::vector<SendAction> targets;
 	std::vector<AlbumMerge::Delivery> deliveries;
+	std::shared_ptr<Ui::Show> show;
+	SelectedActionPtr progress;
+	QStringList destinations;
 	Fn<void(MergeAlbumResult)> done;
 	int pending = 0;
 	bool active = true;
+
+	~MergeOperation() {
+		if (progress) {
+			progress->cancel();
+		}
+	}
 
 	[[nodiscard]] Main::Session &session() const {
 		return targets.front().history->session();
@@ -641,10 +659,54 @@ struct MergeOperation final : std::enable_shared_from_this<MergeOperation> {
 			: nullptr;
 	}
 
+	[[nodiscard]] QString progressText() const {
+		const auto &content = plan->content;
+		const auto total = content.paidMessages();
+		auto lines = QStringList();
+		for (auto t = 0; t < int(targets.size()); ++t) {
+			const auto status = deliveries[t].progress(content);
+			lines.push_back(status.group
+				? tr::lng_selected_action_merge_group(
+					tr::now,
+					lt_peer, destinations[t],
+					lt_ready, QString::number(status.group),
+					lt_total, QString::number(status.groups))
+				: destinations[t]);
+			if (status.sendingText) {
+				lines.push_back(tr::lng_selected_action_text(tr::now));
+			}
+			lines.push_back(tr::lng_selected_action_progress(
+				tr::now,
+				lt_amount, QString::number(plan->ids.size()),
+				lt_ready, QString::number(status.sent + status.failed),
+				lt_total, QString::number(total)));
+			lines.push_back(tr::lng_selected_action_batches(
+				tr::now,
+				lt_ready, QString::number(status.completed),
+				lt_total, QString::number(content.parts.size())));
+			lines.push_back(tr::lng_selected_action_results(
+				tr::now,
+				lt_amount, QString::number(status.sent),
+				lt_failed, QString::number(status.failed),
+				lt_skipped, QString::number(content.skipped)));
+		}
+		return lines.join(u'\n');
+	}
+
 	void start() {
 		pending = int(targets.size());
+		progress = SelectedAction::Start(
+			&session(),
+			show,
+			tr::lng_selected_action_merge(tr::now),
+			int(plan->ids.size()),
+			[weak = weak_from_this()] {
+				const auto self = weak.lock();
+				return self ? self->progressText() : QString();
+			});
 		for (auto i = 0; i < int(targets.size()); ++i) {
 			auto &target = targets[i];
+			target.progress = progress;
 			target.clearDraft = false;
 			session().api().sendAction(target);
 			sendNext(i);
@@ -703,7 +765,11 @@ struct MergeOperation final : std::enable_shared_from_this<MergeOperation> {
 	}
 
 	void finish() {
-		auto result = MergeAlbumResult{ .targets = int(targets.size()) };
+		auto result = MergeAlbumResult{
+			.progress = base::take(progress),
+			.destinations = destinations,
+			.targets = int(targets.size()),
+		};
 		auto ready = true;
 		auto silent = false;
 		for (auto t = 0; t < int(targets.size()); ++t) {
@@ -721,12 +787,7 @@ struct MergeOperation final : std::enable_shared_from_this<MergeOperation> {
 					&& (outcome != Outcome::Failed || !result.destination.isEmpty())) {
 					continue;
 				}
-				const auto &action = targets[t];
-				const auto peer = action.history->peer;
-				result.destination = peer->name();
-				if (const auto topic = peer->forumTopicFor(action.replyTo.topicRootId)) {
-					result.destination += u" / "_q + topic->title();
-				}
+				result.destination = destinations[t];
 				result.unknown = (outcome == Outcome::Unknown);
 				result.text = part.media.empty() ? text : 0;
 				result.group = part.group;
@@ -751,6 +812,7 @@ struct MergeOperation final : std::enable_shared_from_this<MergeOperation> {
 			} else {
 				active = false;
 				if (silent && !result.remaining) {
+					result.progress->cancel();
 					return;
 				}
 			}
@@ -765,8 +827,10 @@ struct MergeOperation final : std::enable_shared_from_this<MergeOperation> {
 				++result.retained;
 			}
 		}
-		const auto cleanup = SelectedAction::Start(
-			&session(), nullptr, {}, int(ids.size()));
+		const auto cleanup = result.progress->startMergeCleanup(
+			&session(),
+			tr::lng_selected_action_delete(tr::now),
+			int(ids.size()));
 		CleanupMergedSources(&session(), ids, cleanup);
 		cleanup->afterRequests([self = shared_from_this(), cleanup, result] {
 			auto report = result;
@@ -784,6 +848,7 @@ struct MergeOperation final : std::enable_shared_from_this<MergeOperation> {
 bool SendMergedAlbums(
 		std::vector<SendAction> targets,
 		std::shared_ptr<const MergeAlbumPlan> plan,
+		std::shared_ptr<Ui::Show> show,
 		Fn<void(MergeAlbumResult)> done) {
 	if (targets.empty() || plan->content.parts.empty()) {
 		return false;
@@ -792,6 +857,7 @@ bool SendMergedAlbums(
 	std::erase_if(running, [](const auto &weak) { return weak.expired(); });
 	const auto operation = std::make_shared<MergeOperation>();
 	operation->plan = std::move(plan);
+	operation->show = std::move(show);
 	operation->done = std::move(done);
 	auto keys = std::vector<AlbumMerge::Target>();
 	for (const auto &target : targets) {
@@ -812,6 +878,12 @@ bool SendMergedAlbums(
 				return false;
 			}
 		}
+		const auto peer = target.history->peer;
+		auto name = peer->name();
+		if (const auto topic = peer->forumTopicFor(target.replyTo.topicRootId)) {
+			name += u" / "_q + topic->title();
+		}
+		operation->destinations.push_back(std::move(name));
 		operation->targets.push_back(target);
 		operation->deliveries.emplace_back(int(operation->plan->content.parts.size()));
 	}
@@ -1071,6 +1143,7 @@ namespace {
 void ForwardOneAsCopy(
 		SendAction action,
 		not_null<HistoryItem*> item,
+		QString stage,
 		Fn<void(FullMsgId, std::optional<MTP::Error>)> done) {
 	const auto history = action.history;
 	const auto peer = history->peer;
@@ -1156,7 +1229,7 @@ void ForwardOneAsCopy(
 		},
 		[=](const MTP::Error &error, const MTP::Response &) {
 			done(FullMsgId(), error);
-		});
+		}, action.progress->add(std::move(stage), 0));
 }
 
 void CopyMergeGroup(
@@ -1193,6 +1266,10 @@ void CopyMergeGroup(
 		ForwardOneAsCopy(
 			state->action,
 			item,
+			tr::lng_selected_action_fallback_copy(
+				tr::now,
+				lt_ready, QString::number(state->index),
+				lt_total, QString::number(state->sources.size())),
 			[=](FullMsgId id, std::optional<MTP::Error> error) {
 			if (error) {
 				state->result.error = std::move(error);

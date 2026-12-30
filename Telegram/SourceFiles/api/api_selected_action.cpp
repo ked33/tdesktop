@@ -19,6 +19,7 @@ namespace Api {
 namespace {
 
 constexpr auto kResultDuration = crl::time(4000);
+constexpr auto kMergeResultDuration = crl::time(5000);
 uint64 NextOperationId = 0;
 
 class ProgressContent final : public Ui::RpWidget {
@@ -174,7 +175,8 @@ SelectedActionPtr SelectedAction::Start(
 		not_null<Main::Session*> session,
 		std::shared_ptr<Ui::Show> show,
 		QString title,
-		int selected) {
+		int selected,
+		Fn<QString()> mergeProgress) {
 	static auto displays = std::map<
 		QWidget*,
 		std::weak_ptr<SelectedActionDisplay>>();
@@ -202,8 +204,13 @@ SelectedActionPtr SelectedAction::Start(
 			strong->cancel();
 		}
 	});
+	result->_mergeProgress = std::move(mergeProgress);
 	result->_keepAlive = result;
-	result->render();
+	if (result->_mergeProgress) {
+		result->_refreshTimer.callOnce(1);
+	} else {
+		result->render();
+	}
 	return result;
 }
 
@@ -263,7 +270,7 @@ void SelectedAction::report(int id, const QString &error, bool silent) {
 	LOG(("SelectedAction: operation=%1 title=%2 phase=%3 batch=%4 count=%5 context=%6 error=%7")
 		.arg(_id).arg(_title).arg(batch.stage).arg(id + 1)
 		.arg(batch.count).arg(batch.details).arg(error));
-	if (!silent && _display) {
+	if (!silent && _display && !_mergeProgress) {
 		_display->error(_title + u"\n\n"_q + batch.stage
 			+ u"\n"_q + error + u"\n"_q + batch.details);
 	}
@@ -315,6 +322,29 @@ void SelectedAction::finish() {
 	_finishTimer.callOnce(1);
 }
 
+void SelectedAction::finishMerge(QString summary) {
+	if (_finished) {
+		return;
+	} else if (!_display) {
+		cancel();
+		return;
+	}
+	_finished = true;
+	_refreshTimer.cancel();
+	_display->update(_id, { std::move(summary) }, true);
+	const auto keep = shared_from_this();
+	base::call_delayed(kMergeResultDuration, [keep] { keep->cancel(); });
+}
+
+SelectedActionPtr SelectedAction::startMergeCleanup(
+		not_null<Main::Session*> session,
+		QString stage,
+		int count) {
+	const auto cleanup = Start(session, nullptr, {}, count);
+	cleanup->_mergeCleanup = add(std::move(stage), 0);
+	return cleanup;
+}
+
 void SelectedAction::tryFinish() {
 	if (_finished || !_sealed) {
 		return;
@@ -352,6 +382,9 @@ void SelectedAction::cancel() {
 	_refreshTimer.cancel();
 	_afterRequests = nullptr;
 	_keepAlive = nullptr;
+	if (_mergeCleanup) {
+		base::take(_mergeCleanup)->done();
+	}
 	if (_display) {
 		_display->remove(_id);
 		_display = nullptr;
@@ -360,35 +393,36 @@ void SelectedAction::cancel() {
 
 void SelectedAction::refresh() {
 	if (silent()) {
+		if (_mergeCleanup) {
+			auto retryAt = crl::time(0);
+			for (const auto &batch : _batches) {
+				if (!batch.finished) {
+					retryAt = std::max(retryAt, batch.retryAt);
+				}
+			}
+			_mergeCleanup->setRetryAt(retryAt);
+		}
 		return;
 	}
 	if (_finished) {
 		_refreshTimer.cancel();
 		render();
-	} else {
+	} else if (!_mergeProgress
+		|| !_refreshTimer.isActive()
+		|| _refreshTimer.remainingTime() > 100) {
 		_refreshTimer.callOnce(100);
 	}
 }
 
 void SelectedAction::render() {
-	if (!_display) {
+	if (!_display || (_finished && _mergeProgress)) {
 		return;
-	}
-	auto total = 0;
-	auto batches = 0;
-	auto completed = 0;
-	auto fallbacks = 0;
-	for (const auto &batch : _batches) {
-		fallbacks += batch.fallback ? 1 : 0;
-		total += batch.count;
-		if (batch.count) {
-			++batches;
-			completed += batch.finished ? 1 : 0;
-		}
 	}
 	auto text = Ui::Text::Bold(_title);
 	text.append(u"\n\n"_q);
-	if (_finished) {
+	if (_mergeProgress) {
+		text.append(_mergeProgress());
+	} else if (_finished) {
 		const auto status = _failed ? tr::lng_selected_action_partial(tr::now)
 			: _skipped ? tr::lng_selected_action_skipped(tr::now)
 			: tr::lng_selected_action_done(tr::now);
@@ -409,7 +443,13 @@ void SelectedAction::render() {
 	if (!_finished) {
 		auto waiting = false;
 		for (const auto &batch : _batches) {
-			if (!batch.finished && batch.retryAt > crl::now()) {
+			if (batch.finished) {
+				continue;
+			}
+			if (_mergeProgress && !batch.count) {
+				text.append(u"\n"_q).append(batch.stage);
+			}
+			if (batch.retryAt > crl::now()) {
 				waiting = true;
 				text.append(u"\n"_q).append(tr::lng_selected_action_wait(
 					tr::now, lt_seconds,
@@ -418,6 +458,22 @@ void SelectedAction::render() {
 		}
 		if (waiting) {
 			_refreshTimer.callOnce(1000);
+		}
+	}
+	if (_mergeProgress) {
+		_display->update(_id, std::move(text), false);
+		return;
+	}
+	auto total = 0;
+	auto batches = 0;
+	auto completed = 0;
+	auto fallbacks = 0;
+	for (const auto &batch : _batches) {
+		fallbacks += batch.fallback ? 1 : 0;
+		total += batch.count;
+		if (batch.count) {
+			++batches;
+			completed += batch.finished ? 1 : 0;
 		}
 	}
 	text.append(u"\n\n"_q).append(tr::lng_selected_action_progress(
@@ -487,6 +543,11 @@ void SelectedActionBatch::beginFallback(QString stage) {
 	setStage(std::move(stage));
 }
 
+void SelectedActionBatch::setRetryAt(crl::time retryAt) {
+	_owner->_batches[_id].retryAt = retryAt;
+	_owner->refresh();
+}
+
 void SelectedActionBatch::done() {
 	if (!_finished) {
 		_finished = true;
@@ -534,10 +595,9 @@ void SelectedActionBatch::observe(
 		if (_finished || info.requestId != requestId) {
 			return;
 		}
-		_owner->_batches[_id].retryAt = info.retryAt;
 		_owner->report(_id, u"%1 (%2): %3; request=%4"_q.arg(info.type)
 			.arg(info.code).arg(info.description).arg(requestId), false);
-		_owner->refresh();
+		setRetryAt(info.retryAt);
 	}, _lifetime);
 }
 
@@ -561,7 +621,7 @@ SelectedActionBatchPtr TrackSelectedAction(
 }
 
 QString SelectedActionPeer(not_null<PeerData*> peer) {
-	return u"%1 [%2]"_q.arg(peer->name()).arg(peer->id.value);
+	return peer->name();
 }
 
 } // namespace Api

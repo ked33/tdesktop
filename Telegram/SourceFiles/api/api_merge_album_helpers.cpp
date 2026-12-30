@@ -559,6 +559,28 @@ Recovery Recover(
 Delivery::Delivery(int count) : states(count, Outcome::Pending) {
 }
 
+DeliveryProgress Delivery::progress(const Plan &plan) const {
+	auto result = DeliveryProgress();
+	for (auto i = 0; i < int(states.size()); ++i) {
+		const auto &part = plan.parts[i];
+		const auto count = std::max(1, int(part.media.size()));
+		if (!part.media.empty()) {
+			++result.groups;
+		}
+		if (states[i] == Outcome::Sent) {
+			result.sent += count;
+			++result.completed;
+		} else if (states[i] == Outcome::Failed) {
+			result.failed += count;
+			++result.completed;
+		} else if (states[i] == Outcome::Sending) {
+			result.sendingText = part.media.empty();
+			result.group = part.group;
+		}
+	}
+	return result;
+}
+
 int Delivery::next(const Plan &plan) {
 	auto blocked = 0;
 	for (auto i = 0; i < int(states.size()); ++i) {

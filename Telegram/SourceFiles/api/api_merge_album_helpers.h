@@ -91,9 +91,19 @@ enum class Recovery {
 	bool refreshed,
 	bool copied);
 
+struct DeliveryProgress {
+	int sent = 0;
+	int failed = 0;
+	int completed = 0;
+	int group = 0;
+	int groups = 0;
+	bool sendingText = false;
+};
+
 struct Delivery {
 	explicit Delivery(int count);
 
+	[[nodiscard]] DeliveryProgress progress(const Plan &plan) const;
 	[[nodiscard]] int next(const Plan &plan);
 	void complete(int index, Outcome result, int temporary, int left);
 	[[nodiscard]] bool retry();

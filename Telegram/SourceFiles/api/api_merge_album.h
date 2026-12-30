@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/flat_set.h"
 #include "data/data_types.h"
 
+#include <QtCore/QStringList>
 #include <memory>
 
 class HistoryItem;
@@ -21,9 +22,11 @@ namespace Main {
 class Session;
 } // namespace Main
 
-namespace Api {
+namespace Ui {
+class Show;
+} // namespace Ui
 
-inline constexpr auto kMergeAlbumToastDuration = crl::time(4000);
+namespace Api {
 
 struct MergeAlbumPlan {
 	MessageIdsList ids;
@@ -32,6 +35,8 @@ struct MergeAlbumPlan {
 };
 
 struct MergeAlbumResult {
+	std::shared_ptr<SelectedAction> progress;
+	QStringList destinations;
 	int targets = 0;
 	int copies = 0;
 	int remaining = 0;
@@ -100,6 +105,7 @@ private:
 [[nodiscard]] bool SendMergedAlbums(
 	std::vector<SendAction> targets,
 	std::shared_ptr<const MergeAlbumPlan> plan,
+	std::shared_ptr<Ui::Show> show,
 	Fn<void(MergeAlbumResult)> done);
 
 void CleanupMergedSources(

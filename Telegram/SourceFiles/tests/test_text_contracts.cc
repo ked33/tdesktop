@@ -1917,9 +1917,20 @@ void QueryPasteOnCommand(not_null<Ui::InputField*> field) {
 		li.complete(i, Outcome::Sent, 0, 0);
 		wang.complete(i, i ? Outcome::Failed : Outcome::Sent, 0, 0);
 	}
+	const auto first = li.progress(plan);
+	const auto partial = wang.progress(plan);
+	if (first.sent != 20 || first.failed || first.completed != 2
+		|| partial.sent != 10 || partial.failed != 10 || partial.completed != 2) {
+		return u"merge progress mixed destinations or counted groups as messages"_q;
+	}
 	if (!li.ready() || wang.ready() || li.retry() || li.next(plan) >= 0
 		|| wang.next(plan) >= 0 || !wang.retry() || wang.next(plan) != 1) {
 		return u"retry target or cleanup gate incorrect"_q;
+	}
+	const auto resumed = wang.progress(plan);
+	if (resumed.sent != 10 || resumed.failed || resumed.completed != 1
+		|| resumed.group != 2 || resumed.groups != 2) {
+		return u"merge progress lost confirmed messages on retry"_q;
 	}
 	wang.complete(1, Outcome::Sent, 0, 0);
 	if (!wang.ready() || wang.next(plan) >= 0) {
@@ -1946,7 +1957,16 @@ void QueryPasteOnCommand(not_null<Ui::InputField*> field) {
 		if (blocked.next(retry) != i) {
 			return u"retry did not send the album before its overflow"_q;
 		}
+		const auto status = blocked.progress(retry);
+		if (status.group != 1 || status.sendingText != (i > 1)) {
+			return u"merge progress lost the group during text overflow"_q;
+		}
 		blocked.complete(i, Outcome::Sent, 0, 0);
+	}
+	const auto mixed = blocked.progress(retry);
+	if (mixed.sent != 6 || mixed.sent != retry.paidMessages()
+		|| mixed.completed != 5 || mixed.failed || mixed.groups != 1) {
+		return u"merge progress miscounted caption overflow or duplicates"_q;
 	}
 	if (blocked.next(retry) >= 0 || !blocked.ready()) {
 		return u"album retry repeated an unrelated message"_q;
@@ -1996,7 +2016,8 @@ void QueryPasteOnCommand(not_null<Ui::InputField*> field) {
 		return u"missing request before silent failure"_q;
 	}
 	silent.complete(0, Outcome::Silent, 1, 1);
-	if (silent.ready() || silent.retry() || silent.next(plan) >= 0
+	if (silent.progress(plan).sent || silent.progress(plan).completed
+		|| silent.ready() || silent.retry() || silent.next(plan) >= 0
 		|| silent.remaining != 1) {
 		return u"silent failure retried or lost a temporary copy"_q;
 	}
@@ -2005,6 +2026,9 @@ void QueryPasteOnCommand(not_null<Ui::InputField*> field) {
 		return u"missing initial request"_q;
 	}
 	unknown.complete(0, Outcome::Unknown, 0, 0);
+	if (unknown.progress(plan).sent || unknown.progress(plan).completed) {
+		return u"merge progress counted an unconfirmed delivery"_q;
+	}
 	if (unknown.ready() || unknown.next(plan) >= 0
 		|| !unknown.retry() || unknown.next(plan) != 0) {
 		return u"unknown outcome retried without confirmation"_q;

@@ -30,6 +30,7 @@ public:
 	void start();
 	void setStage(QString stage);
 	void beginFallback(QString stage);
+	void setRetryAt(crl::time retryAt);
 	void done();
 	void fail(const MTP::Error &error);
 	void fail(const QString &error);
@@ -54,7 +55,8 @@ public:
 		not_null<Main::Session*> session,
 		std::shared_ptr<Ui::Show> show,
 		QString title,
-		int selected);
+		int selected,
+		Fn<QString()> mergeProgress = nullptr);
 	SelectedActionBatchPtr add(
 		QString stage,
 		int count,
@@ -63,6 +65,11 @@ public:
 	void keepSources(int count);
 	void keepTemporaryCopies(int count);
 	void finish();
+	void finishMerge(QString summary);
+	[[nodiscard]] SelectedActionPtr startMergeCleanup(
+		not_null<Main::Session*> session,
+		QString stage,
+		int count);
 	void afterRequests(Fn<void()> callback);
 	void cancel();
 	[[nodiscard]] bool failed() const;
@@ -94,6 +101,8 @@ private:
 	SelectedActionPtr _keepAlive;
 	std::shared_ptr<SelectedActionDisplay> _display;
 	QString _title;
+	Fn<QString()> _mergeProgress;
+	SelectedActionBatchPtr _mergeCleanup;
 	std::vector<Batch> _batches;
 	uint64 _id = 0;
 	int _selected = 0;

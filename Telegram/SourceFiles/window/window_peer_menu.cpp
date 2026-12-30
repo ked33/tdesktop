@@ -3823,6 +3823,7 @@ namespace {
 		const std::shared_ptr<const Api::MergeAlbumPlan> &plan) {
 	return [=](Api::MergeAlbumResult result) {
 		if (!show->valid()) {
+			result.progress->cancel();
 			return;
 		}
 		const auto &content = plan->content;
@@ -3884,9 +3885,11 @@ namespace {
 		}
 		const auto text = lines.join(u'\n');
 		if (!result.retry && !result.remaining && !result.cleanupFailed) {
-			show->showToast(text);
+			result.progress->finishMerge(
+				result.destinations.join(u"、"_q) + u'\n' + text);
 			return;
 		}
+		result.progress->cancel();
 		const auto stats = tr::lng_merge_stats(
 			tr::now,
 			lt_total,
@@ -3951,7 +3954,11 @@ void MergeAlbumHere(
 	}
 	action.options.starsApproved = price->stars;
 	const auto send = crl::guard(session, [=] {
-		if (Api::SendMergedAlbums({ action }, plan, MergeResultHandler(show, plan))
+		if (Api::SendMergedAlbums(
+				{ action },
+				plan,
+				show,
+				MergeResultHandler(show, plan))
 			&& done) {
 			done();
 		}
@@ -4033,6 +4040,7 @@ QPointer<Ui::BoxContent> ShowMergeAlbumMessagesBox(
 			if (!Api::SendMergedAlbums(
 					std::move(actions),
 					plan,
+					show,
 					MergeResultHandler(show, plan))) {
 				return;
 			}
