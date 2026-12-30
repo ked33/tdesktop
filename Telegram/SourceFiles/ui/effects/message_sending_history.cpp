@@ -1,10 +1,3 @@
-/*
-This file is part of Telegram Desktop,
-the official desktop application for the Telegram messaging service.
-
-For license and copyright information please follow this link:
-https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
-*/
 #include "ui/effects/message_sending_history.h"
 
 #include "history/view/history_view_element.h"

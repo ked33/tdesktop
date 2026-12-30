@@ -374,7 +374,7 @@
     {
       "id": "comment.single-line",
       "scope": "New multiline comment blocks in staged C++ or edit payloads.",
-      "exceptions": "License blocks, blocks carrying a reference URL, moved comments, and test harness files.",
+      "exceptions": "Blocks carrying a reference URL, moved comments, and test harness files.",
       "diagnostic": "Report a multiline comment block.",
       "fix": "No automatic edit.",
       "implementations": {
@@ -391,7 +391,7 @@
     {
       "id": "comment.commit-budget",
       "scope": "New single-line comments across staged C++ files.",
-      "exceptions": "Edit payloads, moved comments, license blocks, test harness files, and labels on directives or closing braces.",
+      "exceptions": "Edit payloads, moved comments, test harness files, and labels on directives or closing braces.",
       "diagnostic": "Report the staged comment count when it exceeds two.",
       "fix": "No automatic edit.",
       "implementations": {

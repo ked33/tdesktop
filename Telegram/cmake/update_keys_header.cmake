@@ -1,9 +1,3 @@
-# This file is part of Telegram Desktop,
-# the official desktop application for the Telegram messaging service.
-#
-# For license and copyright information please follow this link:
-# https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
-
 # Expects: -Droot_pem= -Dmanifest= -Dmanifest_sig= -Doutput=
 # Embeds the three files from Resources/update/ verbatim: the manifest
 # bytes are signed, so any transformation would break the signature.

@@ -1,10 +1,4 @@
 #!/usr/bin/env bash
-# This file is part of Telegram Desktop,
-# the official desktop application for the Telegram messaging service.
-#
-# For license and copyright information please follow this link:
-# https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
-#
 # Publishes ONE platform build of a canary lane: posts the update file(s)
 # and the portable archive to the lane's channel through the local Bot
 # API server, then rewrites that platform's metadata message wholesale.

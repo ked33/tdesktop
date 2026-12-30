@@ -10,7 +10,6 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 SOURCES = (".cpp", ".h", ".mm", ".cxx")
-LICENSE = "This file is part of "
 HARNESS = "/SourceFiles/test/"
 PLATFORM_CPP = ("_win.cpp", "_mac.cpp", "_linux.cpp", "_posix.cpp",
     "_unix.cpp", "_freebsd.cpp", "_wayland.cpp", "_x11.cpp")
@@ -157,8 +156,6 @@ def blocks(numbered, syntax_lines):
 
 def fault(block):
     """Why this comment block breaks the rule, or None."""
-    if any(LICENSE in line for line in block):
-        return None
     if any(URL.search(line) for line in block):
         return None
     return ("a comment is one line; longer only to carry a reference URL"
@@ -349,8 +346,6 @@ def staged():
                     bad += 1
         for number, block in ([] if HARNESS in "/" + path
                 else blocks(lines, syntax.split("\n"))):
-            if any(LICENSE in one for one in block):
-                continue
             if all(comment_text(one) in dropped for one in block):
                 continue
             why = fault(block)

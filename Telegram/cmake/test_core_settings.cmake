@@ -1,9 +1,3 @@
-# This file is part of Telegram Desktop,
-# the official desktop application for the Telegram messaging service.
-#
-# For license and copyright information please follow this link:
-# https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
-
 if (WIN32 AND NOT DESKTOP_APP_USE_PACKAGED)
     add_library(test_core_settings_code STATIC)
     init_non_host_target(test_core_settings_code "(tests)")

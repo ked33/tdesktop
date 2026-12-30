@@ -1,9 +1,3 @@
-# This file is part of Telegram Desktop,
-# the official desktop application for the Telegram messaging service.
-#
-# For license and copyright information please follow this link:
-# https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
-
 # The focused v2 update verification test runs the exact translation unit
 # that verifies updates in the client and checks the committed trust files
 # against the pinned root. Enable it with the development test apps or with

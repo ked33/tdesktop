@@ -1,10 +1,3 @@
-'''
-This file is part of Telegram Desktop,
-the official desktop application for the Telegram messaging service.
-
-For license and copyright information please follow this link:
-https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
-'''
 
 # Converts a Wavefront .obj mesh into the compact .binobj format read at
 # runtime by Ui::Premium::LoadStarModel (ui/effects/premium_star_model.cpp).

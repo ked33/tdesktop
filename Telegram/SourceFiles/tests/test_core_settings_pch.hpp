@@ -1,10 +1,3 @@
-/*
-This file is part of Telegram Desktop,
-the official desktop application for the Telegram messaging service.
-
-For license and copyright information please follow this link:
-https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
-*/
 // WHY: unchanged Telegram TUs take these from stdafx.h; its config.h needs API keys.
 #include <QtCore/QDataStream>
 #include <QtCore/QDir>

@@ -1,10 +1,4 @@
 #!/usr/bin/env bash
-# This file is part of Telegram Desktop,
-# the official desktop application for the Telegram messaging service.
-#
-# For license and copyright information please follow this link:
-# https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
-#
 # Round-trip harness for the v2 update packer: generates a throwaway root
 # key, channel keys and manifest, then packs a dummy tree in both signing
 # modes and lets the packer's built-in client-grade verification act as

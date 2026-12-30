@@ -160,11 +160,10 @@ class TextTests(unittest.TestCase):
         found = cpp_text.functions(text)
         self.assertEqual([(f.name, f.lines) for f in found], [('Foo::Foo', 6)])
 
-    def test_license_header_does_not_hide_the_first_function(self):
+    def test_leading_comment_does_not_hide_the_first_function(self):
         text = dedent('''
             /*
-            This file is part of Telegram Desktop,
-            the official desktop application for the Telegram messaging service.
+            Generated source header.
             */
             #include "app/app.h"
 
@@ -204,7 +203,7 @@ class TextTests(unittest.TestCase):
         self.assertEqual((found.name, found.methods, found.fields), ('Foo', 2, 2))
 
     def test_block_comments_do_not_count_as_code(self):
-        lines = cpp_text.code_lines('/*\nThis file is part of X\n*/\nint a = 0;')
+        lines = cpp_text.code_lines('/*\nHeader comment\n*/\nint a = 0;')
         self.assertEqual([cpp_text.normalize(line) for line in lines],
                          ['', '', '', 'int a = 0;'])
 

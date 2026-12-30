@@ -1,10 +1,3 @@
-'''
-This file is part of Telegram Desktop,
-the official desktop application for the Telegram messaging service.
-
-For license and copyright information please follow this link:
-https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
-'''
 
 # Decodes a compact .binobj mesh (the format used by Telegram for Android, see
 # obj2binobj.py for the layout) back into a human-readable Wavefront .obj.

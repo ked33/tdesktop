@@ -1,10 +1,3 @@
-/*
-This file is part of Telegram Desktop,
-the official desktop application for the Telegram messaging service.
-
-For license and copyright information please follow this link:
-https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
-*/
 #include "info/channel_statistics/earn/info_channel_earn_widget.h"
 
 #include "info/channel_statistics/earn/info_channel_earn_list.h"

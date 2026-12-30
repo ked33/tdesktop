@@ -1,9 +1,3 @@
-# This file is part of Telegram Desktop,
-# the official desktop application for the Telegram messaging service.
-#
-# For license and copyright information please follow this link:
-# https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
-
 # zxcvbn-c: the password strength estimator behind
 # SourceFiles/ui/passcode_strength.cpp. The dictionary is compiled in
 # (USE_DICT_FILE stays undefined), so the library performs no file I/O.

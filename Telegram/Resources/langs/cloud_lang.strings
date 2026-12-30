@@ -1,11 +1,3 @@
-/*
-This file is part of Telegram Desktop,
-the official desktop application for the Telegram messaging service.
-
-For license and copyright information please follow this link:
-https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
-*/
-
 "cloud_lng_badge_psa_covid" = "COVID-19";
 "cloud_lng_about_psa_covid" = "This message provides you with a public service announcement in relation to the ongoing COVID-19 pandemic. To remove it from your chats list, right click it and select **Hide**.";
 "cloud_lng_forwarded_psa_covid" = "COVID-19 Notification from {channel}";

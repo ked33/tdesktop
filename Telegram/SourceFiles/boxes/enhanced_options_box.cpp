@@ -1,9 +1,3 @@
-/*
-This file is part of 64Gram Desktop,
-the unofficial app based on Telegram Desktop.
-For license and copyright information please follow this link:
-https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
-*/
 #include <facades.h>
 #include <ui/toast/toast.h>
 #include "boxes/enhanced_options_box.h"

@@ -53,7 +53,6 @@ exit /b %errorlevel%
   mkdir "SourceFiles\!CommandPathWin!.h"
   rmdir "SourceFiles\!CommandPathWin!.h"
 
-  call :write_comment !CommandPathWin!.h
   set "header1=#pragma once"
   (
     echo !header1!
@@ -83,7 +82,6 @@ exit /b %errorlevel%
   mkdir "SourceFiles\!CommandPathWin!.!CommandExt!"
   rmdir "SourceFiles\!CommandPathWin!.!CommandExt!"
 
-  call :write_comment !CommandPathWin!.!CommandExt!
   set "quote="""
   set "quote=!quote:~0,1!"
   set "source1=#include !quote!!CommandPathUnix!.h!quote!"
@@ -111,7 +109,6 @@ exit /b %errorlevel%
   mkdir "SourceFiles\!CommandPathWin!.cpp"
   rmdir "SourceFiles\!CommandPathWin!.cpp"
 
-  call :write_comment !CommandPathWin!.cpp
   set "quote="""
   set "quote=!quote:~0,1!"
   set "source1=#include !quote!catch.hpp!quote!"
@@ -119,20 +116,5 @@ exit /b %errorlevel%
     echo !source1!
     echo.
   )>> "SourceFiles\!CommandPathWin!.cpp"
-  exit /b
-)
-
-:write_comment
-(
-  set "Path=%1"
-  (
-    echo /*
-    echo This file is part of Telegram Desktop,
-    echo the official desktop application for the Telegram messaging service.
-    echo.
-    echo For license and copyright information please follow this link:
-    echo https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
-    echo */
-  )> "SourceFiles\!Path!"
   exit /b
 )

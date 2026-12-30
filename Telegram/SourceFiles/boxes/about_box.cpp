@@ -1,10 +1,3 @@
-/*
-This file is part of Telegram Desktop,
-the official desktop application for the Telegram messaging service.
-
-For license and copyright information please follow this link:
-https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
-*/
 #include "boxes/about_box.h"
 
 #include "base/platform/base_platform_info.h"
@@ -41,19 +34,6 @@ rpl::producer<TextWithEntities> Text1() {
 	return tr::lng_about_text4(
 		lt_api_link,
 		tr::lng_about_text4_api(tr::url(u"https://core.telegram.org/api"_q)),
-		tr::marked);
-}
-
-rpl::producer<TextWithEntities> Text2() {
-	return tr::lng_about_text2(
-		lt_gpl_link,
-		rpl::single(tr::link(
-			"GNU GPL",
-			"https://github.com/TDesktop-x64/tdesktop/blob/dev/LICENSE")),
-		lt_github_link,
-		rpl::single(tr::link(
-			"GitHub",
-			"https://github.com/TDesktop-x64/tdesktop")),
 		tr::marked);
 }
 
@@ -127,7 +107,6 @@ void AboutBox(not_null<Ui::GenericBox*> box) {
 	};
 
 	addText(Text1());
-	addText(Text2());
 	addText(Text3());
 
 	box->addButton(tr::lng_close(), [=] { box->closeBox(); });

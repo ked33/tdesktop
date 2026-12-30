@@ -13,10 +13,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 HOOK = os.path.join(HERE, "hook.py")
 CPP_LAYOUT = os.path.join(HERE, "cpp_layout.py")
 INSTALL = os.path.join(HERE, "install.py")
-LICENSE = "/*\nThis file is part of Telegram Desktop,\nthe official desktop"\
-    " application for the Telegram messaging service.\n\nFor license and"\
-    " copyright information please follow this link:\n"\
-    "https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL\n*/\n"
+REFERENCE = "/*\nReference: https://example.com/docs\n*/\n"
 
 
 def edit(new, old="x", path="/tmp/rules/foo.cpp"):
@@ -134,14 +131,14 @@ class EditHook(unittest.TestCase):
             capture_output=True, text=True)
         self.assertEqual(done.returncode, 0)
 
-    def test_write_of_new_file_with_license_passes(self):
+    def test_write_of_new_file_with_reference_url_passes(self):
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, "new.cpp")
-            code, why = write(LICENSE + "#include \"a.h\"\n\nf();\n", path)
+            code, why = write(REFERENCE + "#include \"a.h\"\n\nf();\n", path)
             self.assertEqual(code, 0, why)
-            code, why = write(LICENSE + "// a\n// b\nf();\n", path)
+            code, why = write(REFERENCE + "// a\n// b\nf();\n", path)
             self.assertEqual(code, 2)
-            code, why = write(LICENSE + "// a\nf();\n", path)
+            code, why = write(REFERENCE + "// a\nf();\n", path)
             self.assertEqual(code, 0, why)
 
     def test_multi_edit_shape_is_read(self):
@@ -1306,11 +1303,6 @@ class StagedHook(unittest.TestCase):
         code, why = self.stage({"logic.cpp": original.replace("(c", "(e")})
         self.assertEqual(code, 1, why)
         self.assertIn("logic.cpp:2: Start the continuation with &&", why)
-
-    def test_license_header_of_new_file_is_free(self):
-        code, why = self.stage({"b.cpp": LICENSE + "int b() {\n"
-            "\treturn 2;\n}\n"})
-        self.assertEqual(code, 0, why)
 
 
 class ClangTidyHook(unittest.TestCase):

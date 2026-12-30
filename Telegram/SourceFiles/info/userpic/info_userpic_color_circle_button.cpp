@@ -1,10 +1,3 @@
-/*
-This file is part of Telegram Desktop,
-the official desktop application for the Telegram messaging service.
-
-For license and copyright information please follow this link:
-https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
-*/
 #include "info/userpic/info_userpic_color_circle_button.h"
 
 #include "settings/sections/settings_chat.h" // Settings::PaintRoundColorButton.

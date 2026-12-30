@@ -1,9 +1,3 @@
-# This file is part of Telegram Desktop,
-# the official desktop application for the Telegram messaging service.
-#
-# For license and copyright information please follow this link:
-# https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
-
 add_library(td_tde2e OBJECT)
 init_non_host_target(td_tde2e)
 add_library(tdesktop::td_tde2e ALIAS td_tde2e)

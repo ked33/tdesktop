@@ -26,8 +26,7 @@ SCAFFOLDING = re.compile(
     r'namespace \{|\{|\}|\};|(class|struct) \w+;|public:|private:|protected:|'
     r'using [\w:]+ = [\w:<>, *&]+;|using namespace [\w:]+;|'
     r'[\w/.-]+\.(cpp|h|mm|style|cmake)|'
-    r'This file is part of.*|the official desktop application.*|'
-    r'For license and copyright.*|https://github.com/.*LEGAL|/\*|\*/|)$')
+    r'/\*|\*/|)$')
 BUILD_SHARE = 0.002
 GROWTH_TOLERANCE = 20
 GITLINK_MODE = '160000'

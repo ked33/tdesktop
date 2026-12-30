@@ -63,7 +63,6 @@ BEGIN
             VALUE "CompanyName", "64Gram"
             VALUE "FileDescription", "64Gram Desktop"
             VALUE "FileVersion", "7.0.9.0"
-            VALUE "LegalCopyright", "Copyright (C) 2014-2026"
             VALUE "ProductName", "64Gram Desktop"
             VALUE "ProductVersion", "7.0.9.0"
         END

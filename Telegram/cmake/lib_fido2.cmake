@@ -1,9 +1,3 @@
-# This file is part of Telegram Desktop,
-# the official desktop application for the Telegram messaging service.
-#
-# For license and copyright information please follow this link:
-# https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
-#
 # Vendored libfido2 (+ libcbor): USB-HID CTAP2 security key backend for
 # webauthn/webauthn_common.cpp, linked against tdesktop's bundled OpenSSL.
 # On Windows it serves only systems without webauthn.dll (Win7/8/8.1,

@@ -1,9 +1,3 @@
-# This file is part of Telegram Desktop,
-# the official desktop application for the Telegram messaging service.
-#
-# For license and copyright information please follow this link:
-# https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
-
 include(cmake/generate_widget_helper_identity.cmake)
 include(cmake/lib_widget_helper_rust.cmake)
 

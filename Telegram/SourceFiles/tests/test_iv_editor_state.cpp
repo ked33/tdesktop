@@ -1,10 +1,3 @@
-/*
-This file is part of Telegram Desktop,
-the official desktop application for the Telegram messaging service.
-
-For license and copyright information please follow this link:
-https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
-*/
 #include "base/platform/base_platform_file_utilities.h"
 #include "iv/editor/iv_editor_page_table_grid.h"
 #include "iv/editor/iv_editor_state.h"

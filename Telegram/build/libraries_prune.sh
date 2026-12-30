@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# This file is part of Telegram Desktop,
-# the official desktop application for the Telegram messaging service.
-#
-# For license and copyright information please follow this link:
-# https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 # tdesktop_rust rebuilds from the cached checkouts, so keep their sources, zero-byte .rs modules included.
 # The Telegram build compiles the generated wallet_engine.cpp under the binding layout given second.

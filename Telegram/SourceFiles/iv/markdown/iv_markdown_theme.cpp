@@ -1,10 +1,3 @@
-/*
-This file is part of Telegram Desktop,
-the official desktop application for the Telegram messaging service.
-
-For license and copyright information please follow this link:
-https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
-*/
 #include "iv/markdown/iv_markdown_theme.h"
 
 #include "iv/markdown/iv_markdown_prepare_native_richtext.h"

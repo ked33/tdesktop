@@ -1,10 +1,3 @@
-/*
-This file is part of Telegram Desktop,
-the official desktop application for the Telegram messaging service.
-
-For license and copyright information please follow this link:
-https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
-*/
 #include "apiwrap.h"
 #include "boxes/peers/create_managed_bot_box.h"
 #include "boxes/peers/invite_to_bot_box.h"

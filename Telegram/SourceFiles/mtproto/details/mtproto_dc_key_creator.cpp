@@ -1,10 +1,3 @@
-/*
-This file is part of Telegram Desktop,
-the official desktop application for the Telegram messaging service.
-
-For license and copyright information please follow this link:
-https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
-*/
 #include "mtproto/details/mtproto_dc_key_creator.h"
 
 #include "mtproto/details/mtproto_rsa_public_key.h"

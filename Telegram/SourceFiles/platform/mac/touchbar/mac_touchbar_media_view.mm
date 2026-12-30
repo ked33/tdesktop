@@ -1,10 +1,3 @@
-/*
-This file is part of Telegram Desktop,
-the official desktop application for the Telegram messaging service.
-
-For license and copyright information please follow this link:
-https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
-*/
 #include "platform/mac/touchbar/mac_touchbar_media_view.h"
 
 #include "base/platform/mac/base_utilities_mac.h" // Q2NSString()

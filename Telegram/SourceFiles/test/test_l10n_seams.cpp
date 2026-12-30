@@ -1,10 +1,3 @@
-/*
-This file is part of Telegram Desktop,
-the official desktop application for the Telegram messaging service.
-
-For license and copyright information please follow this link:
-https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
-*/
 #include "test/test_l10n_seams.h"
 
 #if defined _DEBUG || defined TDESKTOP_RELEASE_TEST_HARNESS

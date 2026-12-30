@@ -1,9 +1,3 @@
-# This file is part of Telegram Desktop,
-# the official desktop application for the Telegram messaging service.
-#
-# For license and copyright information please follow this link:
-# https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
-
 # Bake 3D meshes (.obj -> .binobj) at build time, so the repository stores the
 # human-readable source meshes instead of binary blobs. Every *.obj found under
 # Resources/art is baked and exposed under the same :/gui/<relative>.binobj path,

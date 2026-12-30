@@ -1,9 +1,3 @@
-# This file is part of Telegram Desktop,
-# the official desktop application for the Telegram messaging service.
-#
-# For license and copyright information please follow this link:
-# https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
-
 # TwidgetCore's platform end from ThirdParty/twidget (core/src), the wire and
 # remote messages, PNG and filter code: what Telegram's painter and hosted
 # client link, neither litehtml nor the renderer, as twidget's own

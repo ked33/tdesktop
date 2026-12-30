@@ -1,10 +1,3 @@
-/*
-This file is part of Telegram Desktop,
-the official desktop application for the Telegram messaging service.
-
-For license and copyright information please follow this link:
-https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
-*/
 #include "mtproto/details/mtproto_web_proxy_socket.h"
 
 #include "mtproto/web_proxy/web_proxy_transport.h"

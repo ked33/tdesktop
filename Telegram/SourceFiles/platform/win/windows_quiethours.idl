@@ -1,6 +1,3 @@
-// © Rafael Rivera
-// License: MIT
-
 import "oaidl.idl";
 
 [uuid(e0b5ef8b-a9b4-497a-8f71-08dd5c8ab2bf)]

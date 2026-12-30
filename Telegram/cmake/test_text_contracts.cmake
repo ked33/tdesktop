@@ -1,9 +1,3 @@
-# This file is part of Telegram Desktop,
-# the official desktop application for the Telegram messaging service.
-#
-# For license and copyright information please follow this link:
-# https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
-
 if (WIN32 AND NOT DESKTOP_APP_USE_PACKAGED
     AND NOT DESKTOP_APP_USE_PACKAGED_FONTS
     AND NOT DESKTOP_APP_USE_PANGO

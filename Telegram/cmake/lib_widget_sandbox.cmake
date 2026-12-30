@@ -1,9 +1,3 @@
-# This file is part of Telegram Desktop,
-# the official desktop application for the Telegram messaging service.
-#
-# For license and copyright information please follow this link:
-# https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
-
 # The shared widget sandbox from ThirdParty/widget-sandbox (packages/desktop),
 # Qt-free C++ in two libraries. lib_widget_sandbox_host is the widget host
 # Telegram links, the client of the engines TelegramWidgetHelper runs in Rust
