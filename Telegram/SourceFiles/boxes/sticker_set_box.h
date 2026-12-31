@@ -88,6 +88,7 @@ private:
 	class Inner;
 	QPointer<Inner> _inner;
 	DocumentId _previewDocumentId = 0;
+	DocumentId _highlightDocumentId = 0;
 	bool _startEditing = false;
 
 };

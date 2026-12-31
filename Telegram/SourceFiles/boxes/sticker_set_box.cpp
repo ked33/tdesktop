@@ -477,6 +477,7 @@ public:
 
 	void install();
 	void showPreviewForDocument(DocumentId documentId);
+	[[nodiscard]] QRect highlightSticker(DocumentId documentId);
 	[[nodiscard]] rpl::producer<uint64> setInstalled() const;
 	[[nodiscard]] rpl::producer<uint64> setArchived() const;
 	[[nodiscard]] rpl::producer<> updateControls() const;
@@ -587,6 +588,7 @@ private:
 		Api::SendOptions options);
 
 	[[nodiscard]] QPoint posFromIndex(int index) const;
+	[[nodiscard]] int indexOfDocument(DocumentId documentId) const;
 	[[nodiscard]] bool isDraggedAnimating() const;
 
 	not_null<Lottie::MultiPlayer*> getLottiePlayer();
@@ -661,6 +663,7 @@ private:
 	mtpRequestId _installRequest = 0;
 
 	int _selected = -1;
+	DocumentId _highlightDocumentId = 0;
 	bool _addCellHovered = false;
 	bool _addCellPressed = false;
 
@@ -714,6 +717,10 @@ base::weak_qptr<Ui::BoxContent> StickerSetBox::Show(
 				sticker->set,
 				sticker->setType,
 				previewDocumentId);
+			if (!previewDocumentId
+				&& sticker->setType == Data::StickersType::Stickers) {
+				box->_highlightDocumentId = document->id;
+			}
 			const auto result = base::make_weak(box.data());
 			show->showBox(std::move(box));
 			return result;
@@ -756,6 +763,12 @@ void StickerSetBox::prepare() {
 	_inner->updateControls(
 	) | rpl::on_next([=] {
 		updateTitleAndButtons();
+		if (const auto id = base::take(_highlightDocumentId)) {
+			const auto rect = _inner->highlightSticker(id);
+			if (!rect.isEmpty()) {
+				scrollToY(rect.y() - (scrollHeight() - rect.height()) / 2);
+			}
+		}
 	}, lifetime());
 
 	_inner->setInstalled(
@@ -1293,8 +1306,8 @@ void StickerSetBox::Inner::applySet(const TLStickerSet &set) {
 	if (const auto previewId = base::take(_previewDocumentId)) {
 		showPreviewForDocument(previewId);
 	}
-	updateSelected();
 	_updateControls.fire({});
+	updateSelected();
 }
 
 rpl::producer<uint64> StickerSetBox::Inner::setInstalled() const {
@@ -1559,14 +1572,29 @@ void StickerSetBox::Inner::showPreviewAt(int index, bool locked) {
 void StickerSetBox::Inner::showPreviewForDocument(DocumentId documentId) {
 	if (!_loaded) {
 		_previewDocumentId = documentId;
-		return;
+	} else if (const auto index = indexOfDocument(documentId); index >= 0) {
+		showPreviewAt(index, true);
 	}
+}
+
+int StickerSetBox::Inner::indexOfDocument(DocumentId documentId) const {
 	const auto it = ranges::find_if(_elements, [&](const Element &element) {
 		return (element.document->id == documentId);
 	});
-	if (it != end(_elements)) {
-		showPreviewAt(int(it - begin(_elements)), true);
+	return (it != end(_elements)) ? int(it - begin(_elements)) : -1;
+}
+
+QRect StickerSetBox::Inner::highlightSticker(DocumentId documentId) {
+	const auto index = indexOfDocument(documentId);
+	if (index < 0) {
+		return {};
 	}
+	_highlightDocumentId = documentId;
+	const auto rect = style::rtlrect(
+		QRect(posFromIndex(index), _singleSize),
+		width());
+	update(rect);
+	return rect;
 }
 
 void StickerSetBox::Inner::leaveEventHook(QEvent *e) {
@@ -2150,8 +2178,10 @@ void StickerSetBox::Inner::paintEvent(QPaintEvent *e) {
 		return;
 	}
 
-	const auto from = e->rect().top() / _singleSize.height();
-	const auto to = e->rect().bottom() / _singleSize.height() + 1;
+	const auto top = _padding.top();
+	const auto rowHeight = _singleSize.height();
+	const auto from = std::max(0, e->rect().top() - top) / rowHeight;
+	const auto to = (e->rect().bottom() - top) / rowHeight + 1;
 
 	_pathGradient->startFrame(0, width(), width() / 2);
 
@@ -2524,6 +2554,23 @@ void StickerSetBox::Inner::paintSticker(
 	}
 	if (hasShake) {
 		p.resetTransform();
+	}
+	if (_highlightDocumentId && document->id == _highlightDocumentId) {
+		const auto rect = style::rtlrect(
+			QRect(position, _singleSize),
+			width());
+		const auto stroke = st::stickersHighlightWidth;
+		const auto inset = stroke / 2.;
+		const auto radius = st::roundRadiusSmall;
+		p.save();
+		p.setRenderHint(QPainter::Antialiasing);
+		p.setBrush(Qt::NoBrush);
+		p.setPen(QPen(st::windowBgActive->c, stroke));
+		p.drawRoundedRect(
+			QRectF(rect).adjusted(inset, inset, -inset, -inset),
+			radius,
+			radius);
+		p.restore();
 	}
 }
 

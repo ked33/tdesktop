@@ -43,6 +43,13 @@ OverlayWidget::RendererSW::RendererSW(not_null<OverlayWidget*> owner)
 , _transparentBrush(style::TransparentPlaceholder()) {
 }
 
+void OverlayWidget::RendererSW::releaseStickerPreview() {
+	_staticContentScaled = {};
+	_staticContentScaledKey = 0;
+	_brightnessCache = {};
+	_brightnessCacheKey = 0;
+}
+
 bool OverlayWidget::RendererSW::handleHideWorkaround() {
 	// This is needed on Windows or Linux,
 	// because on reopen it blinks with the last shown content.

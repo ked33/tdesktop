@@ -32,6 +32,7 @@ private:
 
 	const not_null<Data::DocumentMedia*> _media;
 	const QSize _size;
+	const bool _fromSet;
 	std::unique_ptr<HistoryView::StickerPlayer> _player;
 	Fn<void()> _repaint;
 	std::optional<int> _frameIndex;

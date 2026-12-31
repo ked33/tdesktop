@@ -507,11 +507,13 @@ struct OverlayWidget::Collage {
 
 struct OverlayWidget::ImageFilePreview {
 	std::unique_ptr<Streaming::Loader> loader;
+	Renderer *renderer = nullptr;
 	QByteArray bytes;
 	base::flat_set<int64> pending;
 	int64 size = 0;
 	int64 nextOffset = 0;
 	int64 received = 0;
+	bool sticker = false;
 	bool loading = true;
 	bool failed = false;
 	base::binary_guard cacheGuard;
@@ -1700,6 +1702,46 @@ bool OverlayWidget::opaqueContentShown() const {
 				&& (!_streamed || !_streamed->instance.info().video.alpha)));
 }
 
+bool OverlayWidget::isStickerPreview() const {
+	return _imageFilePreview && _imageFilePreview->sticker;
+}
+
+void OverlayWidget::initStickerAnimation() {
+	const auto dimensions = _document->dimensions.isEmpty()
+		? QSize(kStickerSideSize, kStickerSideSize)
+		: _document->dimensions;
+	_stickerAnimation = std::make_unique<StickerAnimation>(
+		_documentMedia.get(),
+		fileOrigin(),
+		BoundDisplaySize(
+			style::ConvertScale(dimensions),
+			kMaxDisplayImageSize / style::DevicePixelRatio()),
+		[=] { update(); });
+}
+
+void OverlayWidget::initStickerPreview() {
+	if (!isStickerPreview()) {
+		if (_document->sticker()->isAnimated()) {
+			initStickerAnimation();
+		} else if (const auto image = _documentMedia->getStickerLargeNow()) {
+			setStaticContent(image->original());
+			return;
+		}
+	}
+	const auto media = _document->activeMediaView();
+	if (const auto thumbnail = media ? media->thumbnail() : nullptr) {
+		setStaticContent(thumbnail->pixNoCache(
+			BoundDisplaySize(
+				_document->dimensions,
+				kMaxDisplayImageSize / style::DevicePixelRatio()),
+			{ .options = Images::Option::Blur }
+		).toImage());
+	}
+	if (isStickerPreview()) {
+		startImageFileTransfer();
+	}
+}
+
 void OverlayWidget::initImageFilePreview() {
 	_imageFilePreview = std::make_unique<ImageFilePreview>();
 	_imageFilePreview->size = _document->size;
@@ -1797,6 +1839,21 @@ void OverlayWidget::imageFilePartLoaded(const Streaming::LoadedPart &part) {
 }
 
 void OverlayWidget::decodeImageFilePreview() {
+	if (isStickerPreview()) {
+		const auto sticker = _document->sticker();
+		if (!sticker || _document->size != _imageFilePreview->size) {
+			failImageFilePreview();
+			return;
+		} else if (sticker->isAnimated()) {
+			_documentMedia->setBytes(base::take(_imageFilePreview->bytes));
+			_imageFilePreview->loading = false;
+			_radial.stop();
+			initStickerAnimation();
+			updateControls();
+			update();
+			return;
+		}
+	}
 	crl::async([
 		this,
 		bytes = std::move(_imageFilePreview->bytes),
@@ -1825,7 +1882,7 @@ void OverlayWidget::finishImageFilePreview(QImage image, QByteArray bytes) {
 		failImageFilePreview();
 		return;
 	}
-	if (bytes.size() < Storage::kMaxFileInMemory) {
+	if (!isStickerPreview() && bytes.size() < Storage::kMaxFileInMemory) {
 		const auto wasCached = _document->saveToCache();
 		_document->forceToCache(true);
 		_document->setDataAndCache(bytes);
@@ -1845,8 +1902,10 @@ void OverlayWidget::finishImageFilePreview(QImage image, QByteArray bytes) {
 	_h = size.height();
 	contentSizeChanged();
 	_helper->setMediaTouchBarDisplay(Platform::MediaTouchBarDisplay::Photo);
-	_document->owner().requestDocumentViewRepaint(_document);
-	tryStartTextRecognition();
+	if (!isStickerPreview()) {
+		_document->owner().requestDocumentViewRepaint(_document);
+		tryStartTextRecognition();
+	}
 	updateControls();
 	update();
 }
@@ -1875,13 +1934,20 @@ void OverlayWidget::clearImageFilePreview() {
 		if (_imageFilePreview->loader) {
 			_imageFilePreview->loader->stop();
 		}
+		if (isStickerPreview()) {
+			_staticContent = {};
+			_translation->invalidateImage();
+			if (const auto renderer = _imageFilePreview->renderer) {
+				renderer->releaseStickerPreview();
+			}
+		}
 	}
 	_imageFilePreview = nullptr;
 }
 
 void OverlayWidget::clearStreaming(bool savePosition) {
-	clearImageFilePreview();
 	_stickerAnimation = nullptr;
+	clearImageFilePreview();
 	Test::VideoScrollViewer(Test::VideoScrollViewerEvent::ClearStream, _window);
 	cancelPlaybackHolds();
 	_speedBoostAnimation.stop();
@@ -1908,7 +1974,7 @@ void OverlayWidget::clearStreaming(bool savePosition) {
 }
 
 void OverlayWidget::documentUpdated(not_null<DocumentData*> document) {
-	if (_document != document) {
+	if (_document != document || isStickerPreview()) {
 		return;
 	} else if (documentBubbleShown()) {
 		if (_message
@@ -2056,13 +2122,14 @@ void OverlayWidget::updateControls() {
 			_docRect.y() + st::mediaviewFilePadding,
 			st::mediaviewFileIconSize,
 			st::mediaviewFileIconSize);
-		if (_document->loading() || radialLoading()) {
+		if ((!isStickerPreview() && _document->loading()) || radialLoading()) {
 			_docDownload->hide();
 			_docSaveAs->hide();
 			_docCancel->moveToLeft(_docRect.x() + 2 * st::mediaviewFilePadding + st::mediaviewFileIconSize, _docRect.y() + st::mediaviewFilePadding + st::mediaviewFileLinksTop);
 			_docCancel->show();
 		} else {
-			if (_documentMedia->loaded(true)) {
+			if (_documentMedia->loaded(true)
+				&& !(isStickerPreview() && _imageFilePreview->failed)) {
 				_docDownload->hide();
 				_docSaveAs->moveToLeft(_docRect.x() + 2 * st::mediaviewFilePadding + st::mediaviewFileIconSize, _docRect.y() + st::mediaviewFilePadding + st::mediaviewFileLinksTop);
 				_docSaveAs->show();
@@ -2604,7 +2671,9 @@ void OverlayWidget::fillContextMenuActions(
 		}
 	}
 	const auto story = _stories ? _stories->story() : nullptr;
-	if (!story && _document && _document->loading()) {
+	if (!story && _document && (isStickerPreview()
+			? _imageFilePreview->loading
+			: _document->loading())) {
 		addAction(
 			tr::lng_cancel(tr::now),
 			[=] { saveCancel(); },
@@ -3342,7 +3411,7 @@ void OverlayWidget::resizeContentByScreenSize() {
 }
 
 float64 OverlayWidget::radialProgress() const {
-	if (_imageFilePreview && _document) {
+	if (_imageFilePreview && _document && _imageFilePreview->size > 0) {
 		return float64(_imageFilePreview->received) / _imageFilePreview->size;
 	} else if (_document) {
 		return _documentMedia->progress();
@@ -3585,7 +3654,8 @@ void OverlayWidget::assignMediaPointer(DocumentData *document) {
 	_photo = nullptr;
 	_photoMedia = nullptr;
 	_videoStream = nullptr;
-	const auto documentChanged = (_document != document);
+	const auto sticker = document && document->sticker();
+	const auto documentChanged = (_document != document) || sticker;
 	if (documentChanged) {
 		_automaticQualitySwitchAllowedAt = 0;
 		_automaticQualityToastShown = false;
@@ -3596,7 +3666,16 @@ void OverlayWidget::assignMediaPointer(DocumentData *document) {
 				Core::App().settings().videoQuality(),
 				GetEnhancedBool(u"video_player_prefer_original"_q));
 			_chosenQuality = _document->chooseQuality(_message, _quality);
-			_documentMedia = _document->createMediaView();
+			if (sticker
+				&& v::is<Data::FileOriginStickerSet>(_openFileOrigin.data)) {
+				_imageFilePreview = std::make_unique<ImageFilePreview>();
+				_imageFilePreview->sticker = true;
+				_imageFilePreview->size = _document->size;
+				_documentMedia = std::make_shared<Data::DocumentMedia>(
+					_document);
+			} else {
+				_documentMedia = _document->createMediaView();
+			}
 		} else {
 			_chosenQuality = nullptr;
 			_documentMedia = nullptr;
@@ -3617,7 +3696,9 @@ void OverlayWidget::assignMediaPointer(DocumentData *document) {
 		_videoCoverMedia = nullptr;
 		if (_document) {
 			_documentMedia->goodThumbnailWanted();
-			_documentMedia->thumbnailWanted(fileOrigin());
+			if (!isStickerPreview()) {
+				_documentMedia->thumbnailWanted(fileOrigin());
+			}
 		}
 	}
 }
@@ -4027,7 +4108,13 @@ void OverlayWidget::saveAs() {
 }
 
 void OverlayWidget::handleDocumentClick() {
-	if (_document->loading()) {
+	if (isStickerPreview()) {
+		if (_imageFilePreview->failed) {
+			redisplayContent();
+		} else if (_imageFilePreview->loading) {
+			saveCancel();
+		}
+	} else if (_document->loading()) {
 		saveCancel();
 	} else {
 		_reShow = true;
@@ -4198,7 +4285,7 @@ void OverlayWidget::saveCancel() {
 		setStaticContent({});
 		updateControls();
 		update();
-	} else if (_document && _document->loading()) {
+	} else if (!isStickerPreview() && _document && _document->loading()) {
 		_document->cancel();
 		if (_documentMedia->canBePlayed()) {
 			redisplayContent();
@@ -5550,32 +5637,8 @@ void OverlayWidget::displayDocument(
 
 	refreshMediaViewer();
 	if (_document) {
-		if (const auto sticker = _document->sticker()) {
-			if (sticker->isAnimated()) {
-				const auto dimensions = _document->dimensions.isEmpty()
-					? QSize(kStickerSideSize, kStickerSideSize)
-					: _document->dimensions;
-				_stickerAnimation = std::make_unique<StickerAnimation>(
-					_documentMedia.get(),
-					fileOrigin(),
-					BoundDisplaySize(
-						style::ConvertScale(dimensions),
-						kMaxDisplayImageSize / style::DevicePixelRatio()),
-					[=] { update(); });
-			}
-			const auto image = sticker->isStatic()
-				? _documentMedia->getStickerLargeNow()
-				: nullptr;
-			if (image) {
-				setStaticContent(image->original());
-			} else if (const auto thumbnail = _documentMedia->thumbnail()) {
-				setStaticContent(thumbnail->pix(
-					BoundDisplaySize(
-						_document->dimensions,
-						kMaxDisplayImageSize / style::DevicePixelRatio()),
-					{ .options = Images::Option::Blur }
-				).toImage());
-			}
+		if (_document->sticker()) {
+			initStickerPreview();
 		} else {
 			initSponsoredButton();
 			const auto canBePlayed = _documentMedia->canBePlayed();
@@ -5650,7 +5713,7 @@ void OverlayWidget::displayDocument(
 		_docExtWidth = st::mediaviewFileExtFont->width(_docExt);
 	}
 	if (documentBubbleShown()) {
-		if (_document && _document->hasThumbnail()) {
+		if (_document && _document->hasThumbnail() && !isStickerPreview()) {
 			_document->loadThumbnail(fileOrigin());
 			const auto tw = _documentMedia->thumbnailSize().width();
 			const auto th = _documentMedia->thumbnailSize().height();
@@ -7317,6 +7380,7 @@ void OverlayWidget::validatePhotoCurrentImage() {
 
 void OverlayWidget::tryStartTextRecognition() {
 	if (_stories
+		|| isStickerPreview()
 		|| !_session
 		|| !Platform::TextRecognition::IsAvailable()) {
 		return;
@@ -7419,6 +7483,9 @@ void OverlayWidget::tryStartTextRecognition() {
 }
 
 void OverlayWidget::refreshRecognitionResult() {
+	if (isStickerPreview()) {
+		return;
+	}
 	const auto cache = RecognitionCache();
 	if (_stories || !cache || !_session || (!_photo && !_document)) {
 		return;
@@ -7460,6 +7527,9 @@ Ui::GL::ChosenRenderer OverlayWidget::chooseRenderer(
 }
 
 void OverlayWidget::paint(not_null<Renderer*> renderer) {
+	if (isStickerPreview()) {
+		_imageFilePreview->renderer = renderer.get();
+	}
 	if (_stickerAnimation) {
 		if (auto frame = _stickerAnimation->nextFrame(); !frame.isNull()) {
 			const auto bubble = documentBubbleShown();
@@ -8746,7 +8816,10 @@ void OverlayWidget::handleKeyPress(not_null<QKeyEvent*> e) {
 		}
 	}
 	if (!_menu && key == Qt::Key_Escape) {
-		if (_document && _document->loading() && !_streamed) {
+		if (_document
+			&& _document->loading()
+			&& !_streamed
+			&& !isStickerPreview()) {
 			handleDocumentClick();
 		} else {
 			close();
@@ -9391,7 +9464,7 @@ bool OverlayWidget::moveToEntity(const Entity &entity, int preloadDelta) {
 }
 
 void OverlayWidget::preloadData(int delta) {
-	if (!_index) {
+	if (!_index || isStickerPreview()) {
 		return;
 	}
 	auto from = *_index + (delta ? -delta : -1);

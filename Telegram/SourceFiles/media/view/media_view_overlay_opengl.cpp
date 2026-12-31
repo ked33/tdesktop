@@ -12,6 +12,9 @@
 #include "styles/style_basic.h"
 #include "styles/style_media_view.h"
 
+#include <QtGui/QOpenGLContext>
+#include <QOpenGLWidget>
+
 namespace Media::View {
 namespace {
 
@@ -193,8 +196,6 @@ void OverlayWidget::RendererGL::init(QOpenGLFunctions &f) {
 	_contentBuffer->bind();
 	_contentBuffer->allocate(kValues * sizeof(GLfloat));
 
-	_textures.ensureCreated(f);
-
 	_imageProgram.emplace();
 	_texturedVertexShader = LinkProgram(
 		&*_imageProgram,
@@ -282,7 +283,20 @@ void OverlayWidget::RendererGL::init(QOpenGLFunctions &f) {
 		renderer ? renderer : "[nullptr]");
 }
 
-void OverlayWidget::RendererGL::deinit(QOpenGLFunctions *f) {
+void OverlayWidget::RendererGL::releaseStickerPreview() {
+	const auto widget = qobject_cast<QOpenGLWidget*>(_owner->_widget.get());
+	if (!widget || !widget->isValid() || !_textures.created()) {
+		return;
+	}
+	widget->makeCurrent();
+	const auto context = widget->context();
+	if (context && context == QOpenGLContext::currentContext()) {
+		destroyContentTextures(context->functions());
+		widget->doneCurrent();
+	}
+}
+
+void OverlayWidget::RendererGL::destroyContentTextures(QOpenGLFunctions *f) {
 	_textures.destroy(f);
 	for (auto i = 0; i != 3; ++i) {
 		_rgbaSize[i] = QSize();
@@ -294,6 +308,10 @@ void OverlayWidget::RendererGL::deinit(QOpenGLFunctions *f) {
 	_chromaNV12 = false;
 	_trackFrameIndex = 0;
 	_streamedIndex = 0;
+}
+
+void OverlayWidget::RendererGL::deinit(QOpenGLFunctions *f) {
+	destroyContentTextures(f);
 	_imageProgram = std::nullopt;
 	_texturedVertexShader = nullptr;
 	_withTransparencyProgram = std::nullopt;
@@ -322,6 +340,7 @@ void OverlayWidget::RendererGL::paint(
 	if (handleHideWorkaround(f)) {
 		return;
 	}
+	_textures.ensureCreated(f);
 	if (const auto stream = _owner->_videoStream.get()) {
 		stream->ensureBorrowedRenderer(f);
 	}

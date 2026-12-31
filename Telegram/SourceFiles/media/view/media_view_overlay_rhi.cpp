@@ -662,6 +662,16 @@ QRhiTexture *OverlayWidget::RendererRhi::acquirePoolTexture(QSize size) {
 	return tex;
 }
 
+void OverlayWidget::RendererRhi::releaseStickerPreview() {
+	for (auto *srb : _perDrawSrbs) {
+		delete srb;
+	}
+	_perDrawSrbs.clear();
+	delete base::take(_rgbaTextures[0]);
+	_rgbaSizes[0] = QSize();
+	_cacheKeys[0] = 0;
+}
+
 void OverlayWidget::RendererRhi::releaseResources() {
 	if (const auto rub = base::take(_rub)) {
 		rub->release();

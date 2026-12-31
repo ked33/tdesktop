@@ -1816,6 +1816,9 @@ auto DocumentData::createStreamingLoaderForExternalPlayer(
 
 auto DocumentData::createImagePreviewLoader(Data::FileOrigin origin) const
 -> std::unique_ptr<Media::Streaming::Loader> {
+	if (sticker() && size > 0 && size <= Storage::kMaxStickerBytesSize) {
+		return createStreamingLoaderImpl(origin, hasRemoteLocation());
+	}
 	return (size > 0 && type == FileDocument && isImage())
 		? createStreamingLoaderImpl(origin, false)
 		: nullptr;

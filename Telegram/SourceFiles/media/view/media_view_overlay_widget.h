@@ -679,6 +679,9 @@ private:
 	[[nodiscard]] bool documentContentShown() const;
 	[[nodiscard]] bool documentBubbleShown() const;
 	void setStaticContent(QImage image);
+	void initStickerPreview();
+	void initStickerAnimation();
+	[[nodiscard]] bool isStickerPreview() const;
 	void initImageFilePreview();
 	void imageFileCacheLoaded(QByteArray bytes);
 	void startImageFileTransfer();

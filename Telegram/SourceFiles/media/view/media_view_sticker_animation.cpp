@@ -21,6 +21,7 @@ StickerAnimation::StickerAnimation(
 	Fn<void()> repaint)
 : _media(media)
 , _size(size)
+, _fromSet(v::is<Data::FileOriginStickerSet>(origin.data))
 , _repaint(std::move(repaint)) {
 	Expects(_media->owner()->sticker()
 		&& _media->owner()->sticker()->isAnimated());
@@ -34,9 +35,11 @@ StickerAnimation::StickerAnimation(
 		.arg(_media->owner()->loading())
 		.arg(_media->owner()->loadOffset())
 		.arg(_media->owner()->size));
-	_media->automaticLoad(
-		origin ? std::move(origin) : _media->owner()->stickerSetOrigin(),
-		nullptr);
+	if (!_fromSet) {
+		_media->automaticLoad(
+			origin ? std::move(origin) : _media->owner()->stickerSetOrigin(),
+			nullptr);
+	}
 }
 
 StickerAnimation::~StickerAnimation() = default;
@@ -45,12 +48,10 @@ QImage StickerAnimation::nextFrame() {
 	if (!_media->loaded()) {
 		return {};
 	}
-	if (!_player && _media->loaded()) {
+	if (!_player) {
 		createPlayer();
 	}
-	if (!_player) {
-		return {};
-	} else if (!_player->ready()) {
+	if (!_player->ready()) {
 		return {};
 	}
 	auto frame = _player->frame(
@@ -121,16 +122,23 @@ void StickerAnimation::markFrameShown() {
 void StickerAnimation::createPlayer() {
 	const auto document = _media->owner();
 	if (document->sticker()->isLottie()) {
-		_player = std::make_unique<HistoryView::LottiePlayer>(
-			ChatHelpers::LottiePlayerFromDocument(
+		const auto box = _size * style::DevicePixelRatio();
+		auto player = _fromSet
+			? std::make_unique<Lottie::SinglePlayer>(
+				_media->bytes(),
+				Lottie::FrameRequest{ box },
+				Lottie::Quality::High)
+			: ChatHelpers::LottiePlayerFromDocument(
 				_media,
 				nullptr,
 				ChatHelpers::StickerLottieSize::MessageHistory,
-				_size * style::DevicePixelRatio(),
-				Lottie::Quality::High));
+				box,
+				Lottie::Quality::High);
+		_player = std::make_unique<HistoryView::LottiePlayer>(
+			std::move(player));
 	} else {
 		_player = std::make_unique<HistoryView::WebmPlayer>(
-			document->location(),
+			_fromSet ? Core::FileLocation() : document->location(),
 			_media->bytes(),
 			_size);
 	}

@@ -16,6 +16,7 @@ public:
 		Ui::GL::Backend backend) override;
 
 private:
+	void releaseStickerPreview() override;
 	void paintBackground() override;
 	void paintVideoStream() override;
 	void paintTransformedVideoFrame(ContentGeometry geometry) override;
