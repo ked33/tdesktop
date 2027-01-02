@@ -9749,7 +9749,13 @@
 "lng_settings_enhanced_import_confirm" = "Replace all enhanced settings with this file and restart?";
 "lng_settings_network" = "Network";
 "lng_settings_net_upload_speed_boost" = "Upload speed boost";
-"lng_settings_net_download_speed_boost" = "Optimize online playback";
+"lng_settings_net_download_speed_boost" = "Online playback acceleration";
+"lng_settings_net_file_download_boost" = "File download acceleration";
+"lng_net_file_follow_playback" = "Follow playback settings";
+"lng_net_file_standard" = "Standard";
+"lng_net_file_balanced" = "Balanced";
+"lng_net_file_fast" = "Fast";
+"lng_net_file_download_boost_desc" = "Files and media saved separately can use the same channels as playback without sharing its bitrate limit. Standard uses Telegram defaults. Balanced starts with 2 channels, Fast with 4 and Extreme with 5. Higher settings may cause more timeouts. When saving a video as it plays, playback takes priority. Server waits apply to all modes.";
 "lng_settings_optimize_media_calendar" = "Optimize the media calendar";
 "lng_settings_optimize_media_calendar_about" = "Add a calendar button next to More in photo and video lists. Only days, months and years with matching media are shown.";
 "lng_media_calendar_empty" = "No matching media";
@@ -9938,7 +9944,7 @@
 
 "lng_net_speed_boost_title" = "Network speed boost";
 "lng_net_speed_boost_desc" = "Warning: changing this parameter to high values on slow networks can make it even worse. Use it at your own risk.";
-"lng_net_download_speed_boost_desc" = "Warning: higher values tune media downloads toward faster video startup, quicker recovery after seeking and steadier playback. The Extreme level prioritizes peak throughput more aggressively, so it may be less stable. Smart mode adapts between conservative, normal and burst prefetch based on measured throughput, which can help on periodically throttled connections. Use it at your own risk.";
+"lng_net_download_speed_boost_desc" = "Optimize online playback in the built-in player and MPV. Higher settings increase prefetch and can slow down unstable connections. Smart adapts to playback demand and connection quality. File downloads can use a separate setting.";
 
 "lng_net_speed_boost_default" = "Disabled";
 "lng_net_speed_boost_slight" = "Slight";
@@ -9948,7 +9954,7 @@
 "lng_net_speed_boost_extreme" = "Extreme";
 "lng_net_speed_boost_smart" = "Smart";
 
-"lng_settings_online_playback_parameters_title" = "Online playback parameters";
+"lng_settings_online_playback_parameters_title" = "Playback acceleration parameters";
 "lng_settings_media_preview_parameters_title" = "Image and video thumbnail loading parameters";
 "lng_media_preview_parameters_about" = "Optionally limit downloads of photos and document thumbnails, including video covers. Every field defaults to 0, which adds no limit for that field. Leave all three at 0 to keep the original download behavior. Positive limits apply to every playback profile and account type, even when no video is playing. Each account shares one allowance per server; cached images are loaded immediately. Save applies changes immediately. Existing download capacity limits and server waits still apply.";
 "lng_media_preview_parameters_reset" = "Reset to 0";
@@ -9996,13 +10002,13 @@
 "lng_online_playback_profile_waiting_buffer_ms" = "Buffer before resuming after a stall, ms (Built-in)";
 "lng_online_playback_profile_waiting_buffer_ms_about" = "After playback pauses for missing data, normally buffer this many milliseconds of media before resuming. This is not a delay before showing a stall. Larger values may mean a longer wait to resume. Non-Premium Smart uses the greater of this value and its adaptive recovery target. Initial playback and playback after seeking use a separate startup policy.";
 "lng_online_playback_profile_start_waited_parts" = "Queued chunks per channel at start (Built-in and MPV)";
-"lng_online_playback_profile_start_waited_parts_about" = "How many sent chunks may await a response on a newly created download channel. Downloads from the same media server share these channels, including ordinary file downloads. Total concurrency limits and server waits still apply.";
+"lng_online_playback_profile_start_waited_parts_about" = "Initial number of chunks per channel awaiting responses. Files use this value when following the playback profile. Channel capacity and server waits still apply.";
 "lng_online_playback_profile_max_waited_parts" = "Max queued chunks per channel (Built-in and MPV)";
 "lng_online_playback_profile_max_waited_parts_about" = "Maximum in-flight chunks on one download channel. Capacity grows from the initial value only while requests perform well; it does not start at this limit. Must not be lower than the initial queued chunks per channel.";
 "lng_online_playback_profile_start_sessions" = "Download channels at start (Built-in and MPV)";
-"lng_online_playback_profile_start_sessions_about" = "Channels created when first downloading from a media server. Later playback and ordinary file downloads reuse existing channels; this many new channels are not added for each video. More channels do not guarantee faster downloads.";
+"lng_online_playback_profile_start_sessions_about" = "Start with 1 to 16 channels per media server. Channels are reused. Repeated timeouts can reduce the count to one.";
 "lng_online_playback_profile_max_sessions" = "Max download channels (Built-in and MPV)";
-"lng_online_playback_profile_max_sessions_about" = "Maximum download channels for one media server. Channels are added gradually while downloads perform well and may be removed after timeouts. Must not be lower than the initial channel count.";
+"lng_online_playback_profile_max_sessions_about" = "Up to 16 channels per media server. The maximum must be at least the initial count. More channels do not guarantee higher speeds.";
 "lng_online_playback_profile_mpv_tail_prefetch" = "Chunks read from the file end (MPV)";
 "lng_online_playback_profile_mpv_tail_prefetch_about" = "When opening MP4, MOV or similar videos through the app MPV playback entry, prefetch this many chunks worth of file-end data. Files up to 10 MiB are skipped. 0 disables extra prefetch without preventing MPV from reading the file end when parsing requires it.";
 "lng_online_playback_profile_mpv_cache_max" = "Forward cache limit, MiB (MPV)";
@@ -10014,22 +10020,22 @@
 "lng_online_playback_profile_smart_min_preload" = "Minimum chunks loaded ahead when slowed (Built-in and MPV)";
 "lng_online_playback_profile_smart_min_preload_about" = "Lower bound for the Smart base prefetch budget. A server slowdown normally reduces it to this value. Index reads, the first frame after seeking and urgent missing data may temporarily reduce or pause extra prefetch.";
 "lng_online_playback_profile_smart_min_requests" = "Download requests kept when slowed (Built-in and MPV)";
-"lng_online_playback_profile_smart_min_requests_about" = "Lower bound for the Smart read-request budget, also used to retain pending requests during a server slowdown. New requests are not sent during a server wait. Actual simultaneous downloads remain subject to non-Premium total concurrency and channel capacity.";
+"lng_online_playback_profile_smart_min_requests_about" = "Lower bound for the Smart read-request budget, also used to retain pending requests during a server slowdown. New requests pause during a server wait. Non-Premium playback limits and channel capacity still apply.";
 "lng_online_playback_profile_smart_max_preload" = "Extra prefetch ceiling (Built-in and MPV)";
 "lng_online_playback_profile_smart_max_preload_about" = "In Non-Premium Smart mode, caps optional forward prefetch during playback, startup and seek recovery. Required reads, metadata and keyframe/audio ranges are still fetched as needed. This does not cap all cached data. Premium Smart mode applies this ceiling in steady playback only.";
 "lng_online_playback_profile_smart_dc_initial" = "Chunks downloading at once when playback starts (Built-in and MPV)";
-"lng_online_playback_profile_smart_dc_initial_about" = "Non-Premium Smart only. Initial total concurrency budget when first downloading from a media server, then adjusted to speed and buffer demand. Later playback on the same server reuses the adjusted budget rather than resetting it for every video.";
+"lng_online_playback_profile_smart_dc_initial_about" = "Non-Premium Smart only. Playback starts with this budget and adapts to the buffer and network. File downloads that follow playback settings use a separate budget of this size. During server recovery all downloads share a temporary limit.";
 "lng_online_playback_profile_smart_dc_min" = "Lowest chunks downloading at once (Built-in and MPV)";
-"lng_online_playback_profile_smart_dc_min_about" = "Non-Premium Smart only. Lower bound for adaptive total concurrency, not a guarantee that this many chunks are always downloading. Server waits still pause new requests.";
+"lng_online_playback_profile_smart_dc_min_about" = "Non-Premium Smart only. This sets the lowest playback request budget. Fewer chunks may be downloading at any given time. Server waits still pause new requests.";
 "lng_online_playback_profile_smart_dc_max" = "Highest chunks downloading at once (Built-in and MPV)";
-"lng_online_playback_profile_smart_dc_max_about" = "Non-Premium Smart only. Upper bound for the total in-flight chunk budget on one media server, shared by multiple videos and ordinary file downloads. Channel capacity and server waits may reduce actual concurrency.";
+"lng_online_playback_profile_smart_dc_max_about" = "Non-Premium Smart only. Limits concurrent playback requests on one media server. File downloads have a separate budget. Channel capacity and server waits still apply.";
 "lng_online_playback_profile_smart_capacity_floor" = "Stop lowering downloads at this many chunks (Built-in and MPV)";
 "lng_online_playback_profile_smart_capacity_floor_about" = "Non-Premium Smart playback only. Automatic mode judges capacity against playback needs; manual mode uses the entered download target instead, so being fast enough to play does not alone reduce concurrency. With clear spare capacity, concurrency is gradually lowered to this value. When below the manual target with pending data, concurrency is probed within its limits and rolled back if there is no gain. Server backoff may still lower it to the overall minimum. This does not necessarily reduce total video traffic.";
 "lng_online_playback_profile_target_percent" = "Automatic download target multiplier (built-in and MPV, %)";
 "lng_online_playback_profile_target_percent_about" = "Non-Premium Smart playback in automatic mode only. Enter an integer from 100 to 1000 without a percent sign. Default: 125, preserving the previous fixed policy. 200 targets twice the estimated playback rate; 500 targets five times, not a 500% increase. For a video needing about 1 MB/s, 200 targets about 2 MB/s; with a rate ceiling of 3, 500 still targets at most about 3 MB/s. Buffer-aware boosts use this normal target as their base and still respect the rate ceiling and boost budget. Before the bitrate is known, the target remains about 0.524 MB/s. This multiplier does not change buffer size or guarantee the target speed. Manual mode or a burst allowance of 0 dims this field and preserves its value. Changes require restarting the client.";
 "lng_online_playback_profile_invalid_percent" = "Enter an integer from 100 to 1000, such as 125, 200 or 500, without a percent sign.";
 "lng_online_playback_profile_smart_download_rate" = "Download rate ceiling (built-in and MPV, MB/s)";
-"lng_online_playback_profile_smart_download_rate_about" = "Non-Premium Smart playback only. 1 MB/s = 1,000,000 bytes/s; decimals such as 0.5 or 4 are supported. Automatic mode: 0 follows playback needs, not unlimited speed. The normal target is the estimated playback rate times the automatic target multiplier (125% by default), with a floor of about 0.131 MB/s and about 0.524 MB/s before the bitrate is known. A positive value adds a ceiling. Manual mode: a positive value is required and serves as both target and ceiling. This controls the sustained average; bursts and requests already sent can briefly exceed it. Downloads on the same media server share a budget; different servers have separate budgets. Gradual recovery, when enabled, can lower the rate further after a server wait. A burst allowance of 0 disables this control and prevents editing.";
+"lng_online_playback_profile_smart_download_rate_about" = "Non-Premium Smart playback only. 1 MB/s = 1,000,000 bytes/s; decimals such as 0.5 or 4 are supported. Automatic mode: 0 follows playback needs, not unlimited speed. The normal target is the estimated playback rate times the automatic target multiplier (125% by default), with a floor of about 0.131 MB/s and about 0.524 MB/s before the bitrate is known. A positive value adds a ceiling. Manual mode: a positive value is required and serves as both target and ceiling. This controls the sustained average; bursts and requests already sent can briefly exceed it. Playback streams on the same media server share this budget. Separate file downloads do not use it. Gradual recovery, when enabled, can lower the rate further after a server wait. A burst allowance of 0 disables this control and prevents editing.";
 "lng_online_playback_profile_smart_download_burst" = "Maximum burst allowance (built-in and MPV, chunks, 0 = disabled)";
 "lng_online_playback_profile_smart_download_burst_about" = "Non-Premium Smart playback only, for both the built-in player and MPV. This is the master switch for rate control: 0 disables the rate ceiling, manual mode, automatic target, buffer-aware boost and gradual rate recovery. Related controls are dimmed and their settings are preserved. Concurrency, prefetch, required-read priority and server waits still apply. Values from 1 to 50000 set how many 128 KiB chunks may accumulate for a brief burst; seeking or cancelling requests does not refill the budget. Default: 2 chunks (256 KiB). Use 1 or 2 for smoother loading; larger values allow stronger bursts above the average target.";
 "lng_online_playback_profile_gradual_recovery" = "Gradually restore download speed after a server wait (built-in and MPV)";

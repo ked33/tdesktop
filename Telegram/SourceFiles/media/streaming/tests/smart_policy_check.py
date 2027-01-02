@@ -157,6 +157,56 @@ def test_formulas() -> None:
 	print("OK formulas", {"rate": rate, "bufferMs": buf, "parts": p})
 
 
+def test_download_profiles() -> None:
+	source = ROOT.parent.parent
+	boost = (ROOT / "media_streaming_boost.cpp").read_text(encoding="utf-8")
+	types = (source / "mtproto" / "core_types.h").read_text(encoding="utf-8")
+	media_max = int(re.search(r"kMaxMediaDcCount = (\w+);", types)[1], 0)
+	assert media_max == 16
+	playback = [
+		{key: int(value) for key, value in re.findall(r"\.(\w+) = (\d+),", body)}
+		for body in re.findall(r"BoostProfile\{([^}]+)\}", boost)
+	]
+	files = {
+		name: tuple(map(int, values.split(",")))
+		for name, values in re.findall(
+			r"FileDownloadMode::(\w+): return DownloadProfile\{ ([\d, ]+) \}", boost
+		)
+	}
+	assert len(playback) == 7
+	assert files == {
+		"Standard": (1, 8, 4, 16, 4),
+		"Balanced": (2, 8, 8, 16, 16),
+		"Fast": (4, 12, 16, 16, 32),
+		"Extreme": (5, 16, 16, 64, 32),
+	}
+
+	def available(windows, pending, kind):
+		return pending[kind] < windows[kind] and sum(pending) < max(windows)
+
+	for profile in playback:
+		assert 1 <= profile["startSessions"] <= profile["maxSessions"] <= media_max
+		for start, maximum, window, ceiling, saved in files.values():
+			assert 1 <= start <= maximum <= media_max
+			assert 1 <= window <= ceiling and 1 <= saved <= 32
+			for limits in [
+				(profile["startWaitedParts"], window),
+				(profile["maxWaitedParts"], ceiling),
+			]:
+				pending = [0, limits[1]]
+				assert not available(limits, pending, 1)
+				assert available(limits, pending, 0) == (limits[0] > limits[1])
+				pending[1] -= 1
+				assert available(limits, pending, 0)
+				while available(limits, pending, 0):
+					pending[0] += 1
+				assert sum(pending) == max(limits)
+				assert not available(limits, pending, 1)
+				pending[0] -= 1
+				assert available(limits, pending, 1)
+	print("OK download profiles", len(playback), "playback,", len(files), "file")
+
+
 def test_source_structure() -> None:
 	reader = (ROOT / "media_streaming_reader.cpp").read_text(encoding="utf-8")
 	reader_h = (ROOT / "media_streaming_reader.h").read_text(encoding="utf-8")
@@ -176,6 +226,17 @@ def test_source_structure() -> None:
 	manager = (ROOT.parent.parent / "storage" / "download_manager_mtproto.cpp").read_text(
 		encoding="utf-8"
 	)
+	file_loader = (ROOT.parent.parent / "storage" / "file_download_mtproto.cpp").read_text(
+		encoding="utf-8"
+	)
+	dispatch = manager[
+		manager.index("bool DownloadManagerMtproto::trySendNextPart("):
+		manager.index("int DownloadManagerMtproto::changeRequestedAmount(")
+	]
+	resend = manager[
+		manager.index("void DownloadMtprotoTask::makeRequest("):
+		manager.index("void DownloadMtprotoTask::requestMoreCdnFileHashes(")
+	]
 	source = (ROOT / "media_streaming_source.cpp").read_text(encoding="utf-8")
 	document = (ROOT / "media_streaming_document.cpp").read_text(encoding="utf-8")
 	source_h = (ROOT / "media_streaming_source.h").read_text(encoding="utf-8")
@@ -271,6 +332,61 @@ def test_source_structure() -> None:
 		reader.index("int Reader::headerSize() const {")
 	]
 	checks = [
+		(
+			boost.count("MTP::kMaxMediaDcCount") == 2
+			and "MTP::kMaxMediaDcCount" in manager
+			and "case FileDownloadMode::FollowPlayback: return playback;" in boost,
+			"both channel settings and runtime honor MTProto capacity and legacy profiles",
+		),
+		(
+			"profiles[file].requested + kDownloadPartSize <= limit" in manager
+			and "requested() + kDownloadPartSize <= std::max(limit, window(!file))" in manager
+			and "session.hasCapacity(file)" in manager,
+			"profile windows share channel capacity without blocking smaller windows",
+		),
+		(
+			"task->hasActiveRequests()" in manager
+			and "!api().instance().requestIsDelayed(entry.first)" in manager
+			and "queue.nextTask(true, allowed, preferred)" in dispatch,
+			"only active high-priority requests block lower priorities and resends",
+		),
+		(
+			'info.type.startsWith(u"FLOOD_WAIT_"_q)' in manager
+			and "if (premium) {\n\t\trequest.floodRetries = 0;" in manager
+			and "else if (flood && !_backgroundAvatarKey)" in manager
+			and "++request.floodRetries >= kMaxFloodRetries" in manager
+			and "&& now - request.floodSince >= kMinFloodRetryDuration" in manager
+			and "|| !api().instance().requestIsDelayed(id)" in manager,
+			"ordinary flood retries require both thresholds and a still-delayed request",
+		),
+		(
+			"dc.sessions.size() <= 1" in manager
+			and "queue.canRemoveSession(index)" in manager
+			and "kRetryAddSessionSuccesses\n\t* (kMaxTrackedSessionRemoves + 1)" in manager
+			and "_owner->deferRequest(this)" in resend and "sendRequest(" not in resend,
+			"weak networks can fall back to one channel and resends reenter scheduling",
+		),
+		(
+			dispatch.index("now < delay.limitedUntil") < dispatch.index("nextDeferredTask(")
+			and "limits.allows(balanceData, kind)" in dispatch
+			and "recovering && dc.totalRequested >= other * kDownloadPartSize" in manager
+			and "dc.playbackRequested < playback * kDownloadPartSize" in manager
+			and "UsesFileProfile(kind) || shared < other * kDownloadPartSize" in manager,
+			"server recovery caps combined requests before separate budgets resume",
+		),
+		(
+			"limits.playback >= 0 && kind == DownloadKind::Playback" in dispatch
+			and "i->second.kind = kind;" in manager and "result.kind);" in manager
+			and "DownloadProfileFor(true).requestsLimit" in reader
+			and "return _downloader != nullptr;" in loader,
+			"only playback spends rate credit and completion uses the original request kind",
+		),
+		(
+			"cancelAllRequests();\n\tremoveFromQueue();" in file_loader
+			and "if (!playing.contains(offset))" in reader
+			and "_loader->clearAttachedDownloader();\n\t\tcontinueDownloaderFromMainThread();" in reader,
+			"cancelling a save releases its requests and preserves shared playback reads",
+		),
 		(
 			"CachePolicy::RestoreHeaderParts(" in reader
 			and slice_fill.index("restoreHeaderParts(fromSlice);")
@@ -670,5 +786,6 @@ def test_source_structure() -> None:
 
 if __name__ == "__main__":
 	test_formulas()
+	test_download_profiles()
 	test_source_structure()
 	print("ALL PASSED")

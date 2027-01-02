@@ -61,6 +61,7 @@ private:
 		int64 received = 0;
 	};
 
+	[[nodiscard]] bool isFileDownload() const override;
 	bool readyToRequest() const override;
 	int64 takeNextRequestOffset() override;
 	bool feedPart(int64 offset, const QByteArray &bytes) override;

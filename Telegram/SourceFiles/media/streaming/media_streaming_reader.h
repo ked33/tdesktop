@@ -284,6 +284,7 @@ private:
 	void finalizeCache();
 
 	void processDownloaderRequests();
+	void resetDownloaderRequests();
 	void checkCacheResultsForDownloader();
 	void pruneDownloaderCache(uint32 minimalOffset);
 	void pruneDoneDownloaderRequests(const std::deque<uint32> &offsets);

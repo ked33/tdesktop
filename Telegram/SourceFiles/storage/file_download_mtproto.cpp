@@ -123,6 +123,15 @@ uint64 mtpFileLoader::objId() const {
 	return DownloadMtprotoTask::objectId();
 }
 
+bool mtpFileLoader::isFileDownload() const {
+	const auto &data = location().data;
+	if (const auto file = std::get_if<StorageFileLocation>(&data)) {
+		return file->type() == StorageFileLocation::Type::Document
+			&& !file->isDocumentThumbnail();
+	}
+	return std::holds_alternative<WebFileLocation>(data);
+}
+
 bool mtpFileLoader::readyToRequest() const {
 	return !_finished
 		&& !_lastComplete
@@ -210,6 +219,7 @@ void mtpFileLoader::startLoadingWithPartial(const QByteArray &data) {
 
 void mtpFileLoader::cancelHook() {
 	cancelAllRequests();
+	removeFromQueue();
 }
 
 Storage::Cache::Key mtpFileLoader::cacheKey() const {

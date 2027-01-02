@@ -1715,6 +1715,7 @@ void Reader::cancelForDownloader(
 		});
 		_attachedDownloader = nullptr;
 		_loader->clearAttachedDownloader();
+		continueDownloaderFromMainThread();
 	}
 }
 
@@ -1765,15 +1766,25 @@ void Reader::checkForDownloaderReadyOffsets() {
 		ranges::find_if(_offsetsForDownloader, unavailable));
 }
 
+void Reader::resetDownloaderRequests() {
+	const auto playing = _loadingOffsets.valuesInRange(0, _loader->size());
+	for (const auto offset : _downloaderOffsetsRequested) {
+		if (!playing.contains(offset)) {
+			_loader->cancel(offset);
+		}
+	}
+	_offsetsForDownloader.clear();
+	_downloaderOffsetsRequested.clear();
+	_downloaderReadCache.clear();
+}
+
 void Reader::processDownloaderRequests() {
 	processCacheResults();
 	auto batch = _downloaderBatch.with([](DownloaderBatch &value) {
 		return base::take(value);
 	});
 	if (batch.reset) {
-		_offsetsForDownloader.clear();
-		_downloaderOffsetsRequested.clear();
-		_downloaderReadCache.clear();
+		resetDownloaderRequests();
 	}
 	enqueueDownloaderOffsets(std::move(batch.requests));
 	checkForDownloaderReadyOffsets();
@@ -1808,7 +1819,9 @@ void Reader::pruneDoneDownloaderRequests(
 void Reader::sendDownloaderRequests() {
 	auto &&offsets = ranges::views::all(
 		_offsetsForDownloader
-	) | ranges::views::take(StreamingRequestsLimit());
+	) | ranges::views::take(_streamingActive.load(std::memory_order_acquire)
+		? StreamingRequestsLimit()
+		: DownloadProfileFor(true).requestsLimit);
 	for (const auto offset : offsets) {
 		if ((!_cacheHelper || !downloaderWaitForCachedSlice(offset))
 			&& _downloaderOffsetsRequested.emplace(offset).second) {
@@ -3321,9 +3334,7 @@ void Reader::cancelStreamingLoads(bool preserveSent) {
 		return base::take(value);
 	});
 	if (batch.reset) {
-		_offsetsForDownloader.clear();
-		_downloaderOffsetsRequested.clear();
-		_downloaderReadCache.clear();
+		resetDownloaderRequests();
 	}
 	enqueueDownloaderOffsets(std::move(batch.requests));
 	pruneDoneDownloaderRequests(batch.acks);

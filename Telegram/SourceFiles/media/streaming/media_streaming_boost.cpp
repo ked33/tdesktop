@@ -1,6 +1,7 @@
 #include "media/streaming/media_streaming_boost.h"
 
 #include "logs.h"
+#include "mtproto/core_types.h"
 #include "settings.h"
 
 #include <QtCore/QJsonArray>
@@ -290,13 +291,13 @@ BoostProfiles LoadBoostProfiles() {
 			"startSessions",
 			defaults.startSessions,
 			1,
-			32);
+			MTP::kMaxMediaDcCount);
 		profile.maxSessions = ReadInt(
 			object,
 			"maxSessions",
 			defaults.maxSessions,
 			1,
-			64);
+			MTP::kMaxMediaDcCount);
 		profile.mpvTailPrefetchParts = ReadInt(
 			object,
 			"mpvTailPrefetchParts",
@@ -429,6 +430,37 @@ QString SerializeBoostProfiles(const BoostProfiles &profiles) {
 const BoostProfile &BoostProfileFor(int level) {
 	static const auto profiles = LoadBoostProfiles();
 	return profiles[std::clamp(level, 0, int(profiles.size() - 1))];
+}
+
+FileDownloadMode FileDownloadSetting() {
+	const auto mode = GetEnhancedInt(u"net_file_download_boost"_q);
+	return (mode >= 0 && mode <= int(FileDownloadMode::Extreme))
+		? FileDownloadMode(mode)
+		: FileDownloadMode::FollowPlayback;
+}
+
+const DownloadProfile &DownloadProfileFor(bool file) {
+	static const auto playback = [] {
+		const auto &p = BoostProfileFor(GetEnhancedInt(u"net_download_speed_boost"_q));
+		return DownloadProfile{
+			.startSessions = p.startSessions,
+			.maxSessions = p.maxSessions,
+			.startWaitedParts = p.startWaitedParts,
+			.maxWaitedParts = p.maxWaitedParts,
+			.requestsLimit = p.requestsLimit,
+		};
+	}();
+	static const auto downloads = [] {
+		switch (FileDownloadSetting()) {
+		case FileDownloadMode::Standard: return DownloadProfile{ 1, 8, 4, 16, 4 };
+		case FileDownloadMode::Balanced: return DownloadProfile{ 2, 8, 8, 16, 16 };
+		case FileDownloadMode::Fast: return DownloadProfile{ 4, 12, 16, 16, 32 };
+		case FileDownloadMode::Extreme: return DownloadProfile{ 5, 16, 16, 64, 32 };
+		case FileDownloadMode::FollowPlayback: return playback;
+		}
+		Unexpected("Bad file download mode.");
+	}();
+	return file ? downloads : playback;
 }
 
 void LogOnlinePlaybackProfile() {

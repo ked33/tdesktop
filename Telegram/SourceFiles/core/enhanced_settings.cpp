@@ -292,6 +292,7 @@ namespace EnhancedSettings {
 				u"hashtag_autocomplete_limit"_q,
 				kHashtagAutocompleteLimitDefault);
 			ensureString(qsl("mpv_path"), QString());
+			ensureInt(u"net_file_download_boost"_q, 0);
 			ensureString(
 				qsl("net_download_speed_boost_profiles"),
 				Media::Streaming::SerializeBoostProfiles(
@@ -1134,6 +1135,7 @@ namespace EnhancedSettings {
 		auto settings = QJsonObject();
 		settings.insert(qsl("net_speed_boost"), 0);
 		settings.insert(qsl("net_download_speed_boost"), 0);
+		settings.insert(u"net_file_download_boost"_q, 0);
 		settings.insert(
 			qsl("net_download_speed_boost_profiles"),
 			Media::Streaming::SerializeBoostProfiles(
@@ -1292,8 +1294,12 @@ namespace EnhancedSettings {
 		settings.insert(qsl("net_speed_boost"), GetEnhancedInt("net_speed_boost"));
 		settings.insert(qsl("net_download_speed_boost"), GetEnhancedInt("net_download_speed_boost"));
 		settings.insert(
+			u"net_file_download_boost"_q,
+			int(Media::Streaming::FileDownloadSetting()));
+		settings.insert(
 			qsl("net_download_speed_boost_profiles"),
-			GetEnhancedString("net_download_speed_boost_profiles"));
+			Media::Streaming::SerializeBoostProfiles(
+				Media::Streaming::LoadBoostProfiles()));
 		settings.insert(qsl("show_messages_id"), GetEnhancedBool("show_messages_id"));
 		settings.insert(qsl("filter_zalgo"), GetEnhancedBool("filter_zalgo"));
 		settings.insert(qsl("poll_results_before_voting"), GetEnhancedBool("poll_results_before_voting"));

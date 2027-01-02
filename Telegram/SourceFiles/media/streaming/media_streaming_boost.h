@@ -53,6 +53,25 @@ struct BoostProfile {
 
 using BoostProfiles = std::array<BoostProfile, 7>;
 
+enum class FileDownloadMode {
+	FollowPlayback,
+	Standard,
+	Balanced,
+	Fast,
+	Extreme,
+};
+
+struct DownloadProfile {
+	int startSessions = 0;
+	int maxSessions = 0;
+	int startWaitedParts = 0;
+	int maxWaitedParts = 0;
+	int requestsLimit = 0;
+};
+
+[[nodiscard]] FileDownloadMode FileDownloadSetting();
+[[nodiscard]] const DownloadProfile &DownloadProfileFor(bool file);
+
 [[nodiscard]] const BoostProfiles &DefaultBoostProfiles();
 [[nodiscard]] BoostProfiles LoadBoostProfiles();
 [[nodiscard]] QString SerializeBoostProfiles(const BoostProfiles &profiles);

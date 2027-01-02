@@ -57,6 +57,7 @@ private:
 	void startLoadingWithPartial(const QByteArray &data) override;
 	void cancelHook() override;
 
+	[[nodiscard]] bool isFileDownload() const override;
 	bool readyToRequest() const override;
 	int64 takeNextRequestOffset() override;
 	bool feedPart(int64 offset, const QByteArray &bytes) override;

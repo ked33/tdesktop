@@ -244,6 +244,10 @@ void LoaderMtproto::setPriority(int priority) {
 	}
 }
 
+bool LoaderMtproto::isFileDownload() const {
+	return _downloader != nullptr;
+}
+
 bool LoaderMtproto::readyToRequest() const {
 	return !_requested.empty();
 }

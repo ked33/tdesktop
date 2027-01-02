@@ -41,15 +41,20 @@ private:
 
 class DownloadBoostBox : public Ui::BoxContent {
 public:
-	DownloadBoostBox(QWidget *parent);
+	enum class Target { Playback, Files };
+
+	DownloadBoostBox(QWidget *parent, Target target = Target::Playback);
 
 	static QString BoostLabel(int boost);
+	static QString FileLabel(Media::Streaming::FileDownloadMode mode);
 
 protected:
 	void prepare() override;
 
 private:
 	void save();
+
+	const Target _target;
 
 	object_ptr<Ui::FlatLabel> _description = {nullptr};
 	std::shared_ptr<Ui::RadiobuttonGroup> _boostGroup;

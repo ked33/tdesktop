@@ -31,6 +31,12 @@ constexpr auto kDownloadPartSize = 128 * 1024;
 
 class DownloadMtprotoTask;
 
+enum class DownloadKind {
+	Other,
+	Playback,
+	File,
+};
+
 enum class AvatarLimitToast {
 	Foreground,
 	Notify,
@@ -85,16 +91,20 @@ public:
 		MTP::DcId dcId,
 		int index,
 		int delta,
-		bool preview);
+		bool preview,
+		DownloadKind kind);
 	void requestSucceeded(
 		MTP::DcId dcId,
 		int index,
 		int amountAtRequestStart,
 		crl::time timeAtRequestStart,
-		bool floodDelayed);
+		bool floodDelayed,
+		DownloadKind kind);
 	void checkSendNextAfterSuccess(MTP::DcId dcId);
-	[[nodiscard]] int chooseSessionIndex(MTP::DcId dcId) const;
-	[[nodiscard]] bool sessionHasCapacity(MTP::DcId dcId, int index) const;
+	[[nodiscard]] bool sessionHasCapacity(
+		MTP::DcId dcId,
+		int index,
+		DownloadKind kind) const;
 	[[nodiscard]] std::optional<int> chooseAlternativeSessionIndex(
 		MTP::DcId dcId,
 		int currentIndex) const;
@@ -143,9 +153,12 @@ private:
 		void remove(not_null<Task*> task);
 		void resetGeneration();
 		[[nodiscard]] bool empty() const;
+		template <typename Allowed>
 		[[nodiscard]] Task *nextTask(
-			bool onlyHighestPriority,
-			bool allowPreviews = true) const;
+			bool respectPriority,
+			Allowed allowed,
+			Task *deferred = nullptr) const;
+		[[nodiscard]] bool canRemoveSession(int index) const;
 		void removeSession(int index);
 		[[nodiscard]] QString diagnosticSnapshot(crl::time now) const;
 
@@ -157,16 +170,25 @@ private:
 		std::vector<Enqueued> _tasks;
 
 	};
-	struct DcSessionBalanceData {
-		DcSessionBalanceData();
-
+	struct SessionWindow {
 		int requested = 0;
 		int successes = 0; // Since last timeout in this dc in any session.
-		int maxWaitedAmount = 0;
+		int addedParts = 0;
+	};
+	struct DcSessionBalanceData {
+		[[nodiscard]] int requested() const;
+		[[nodiscard]] int window(bool file) const;
+		[[nodiscard]] bool hasCapacity(bool file) const;
+
+		SessionWindow profiles[2];
 	};
 	struct DcBalanceData {
 		DcBalanceData();
 
+		[[nodiscard]] int bestSession(bool file, int skip = -1) const;
+
+		int playbackSessions = 0;
+		int fileSessions = 0;
 		std::vector<DcSessionBalanceData> sessions;
 		MediaPreviewRequestLimiter previews;
 		crl::time lastSessionRemove = 0;
@@ -174,6 +196,17 @@ private:
 		int sessionRemoveTimes = 0;
 		int timeouts = 0; // Since all sessions had successes >= required.
 		int totalRequested = 0;
+		int playbackRequested = 0;
+		int fileRequested = 0;
+	};
+	struct RequestLimits {
+		[[nodiscard]] bool allows(
+			const DcBalanceData &dc,
+			DownloadKind kind) const;
+
+		int playback = -1;
+		int other = -1;
+		bool recovering = false;
 	};
 	struct SmartStreamingDemand {
 		MTP::DcId dcId = 0;
@@ -226,6 +259,8 @@ private:
 	};
 
 	[[nodiscard]] QString diagnosticSnapshot(int dcId) const;
+	template <typename Allowed>
+	[[nodiscard]] Task *nextDeferredTask(MTP::DcId dcId, Allowed allowed) const;
 	void checkSendNext();
 	void checkSendNext(MTP::DcId dcId, Queue &queue);
 	bool trySendNextPart(MTP::DcId dcId, Queue &queue);
@@ -238,6 +273,10 @@ private:
 	void resetGeneration();
 	void sessionTimedOut(MTP::DcId dcId, int index);
 	void removeSession(MTP::DcId dcId);
+	[[nodiscard]] RequestLimits requestLimits(
+		MTP::DcId dcId,
+		const NonPremiumDelayState &delay,
+		crl::time now) const;
 	void scheduleNonPremiumDelayCheck();
 	void checkNonPremiumDelayState();
 	[[nodiscard]] bool smartNonPremiumEnabled() const;
@@ -279,7 +318,7 @@ private:
 
 	base::flat_map<MTP::DcId, DcBalanceData> _balanceData;
 	base::flat_map<MTP::DcId, NonPremiumDelayState> _nonPremiumDelayStates;
-	base::flat_map<not_null<Task*>, SmartStreamingDemand>
+	base::flat_map<not_null<const Task*>, SmartStreamingDemand>
 		_smartStreamingDemands;
 	base::flat_map<MTP::DcId, SmartRequestState> _smartRequestStates;
 	base::Timer _nonPremiumDelayTimer;
@@ -322,9 +361,13 @@ public:
 	[[nodiscard]] uint64 objectId() const;
 	[[nodiscard]] const Location &location() const;
 	[[nodiscard]] bool isMediaPreview() const;
+	[[nodiscard]] DownloadKind downloadKind() const;
+	[[nodiscard]] virtual bool isFileDownload() const { return false; }
 
 	[[nodiscard]] virtual bool readyToRequest() const = 0;
 	[[nodiscard]] bool readyToLoadPart() const;
+	[[nodiscard]] bool hasActiveRequests() const;
+	[[nodiscard]] bool hasDelayedRequest(int sessionIndex) const;
 	void loadPart(int sessionIndex);
 	void removeSession(int sessionIndex);
 
@@ -365,7 +408,10 @@ private:
 		crl::time sent = 0;
 		bool readRetrySuppressed = false;
 		bool previewCounted = false;
+		DownloadKind kind = DownloadKind::Other;
 		crl::time referenceAt = 0;
+		crl::time floodSince = 0;
+		int floodRetries = 0;
 		bool floodDelayed = false;
 
 		inline bool operator<(const RequestData &other) const {
@@ -457,6 +503,7 @@ private:
 	void recordReceivedPart(int64 size);
 	void subscribeToDelays();
 	void handleRequestRetry(const MTP::RequestRetryInfo &info);
+	void failFloodDelayedRequest(mtpRequestId id);
 	void failBackgroundAvatar(crl::time retryAt);
 	void releaseBackgroundAvatar();
 	void failThumbnailAfterRetries(mtpRequestId requestId);

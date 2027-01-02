@@ -21,6 +21,7 @@
 #include "core/application.h"
 #include "core/enhanced_settings.h"
 #include "core/shortcuts.h"
+#include "mtproto/core_types.h"
 #include "settings/settings_enhanced.h"
 
 #include <QGraphicsOpacityEffect>
@@ -92,34 +93,45 @@ QString NetBoostBox::BoostLabel(int boost) {
 	}
 }
 
-DownloadBoostBox::DownloadBoostBox(QWidget *parent) {
+DownloadBoostBox::DownloadBoostBox(QWidget *parent, Target target)
+: _target(target) {
 }
 
 void DownloadBoostBox::prepare() {
-	setTitle(tr::lng_settings_net_download_speed_boost());
+	using Mode = Media::Streaming::FileDownloadMode;
+	const auto files = (_target == Target::Files);
+	if (files) {
+		setTitle(tr::lng_settings_net_file_download_boost());
+	} else {
+		setTitle(tr::lng_settings_net_download_speed_boost());
+	}
 
 	addButton(tr::lng_settings_save(), [=] { save(); });
 	addButton(tr::lng_cancel(), [=] { closeBox(); });
 
 	auto y = st::boxOptionListPadding.top();
 	_description.create(
-			this,
-			tr::lng_net_download_speed_boost_desc(tr::now),
-			st::boxLabel);
+		this,
+		files
+			? tr::lng_net_file_download_boost_desc(tr::now)
+			: tr::lng_net_download_speed_boost_desc(tr::now),
+		st::boxLabel);
+	_description->resizeToWidth(
+		st::boxWidth - st::boxPadding.left() - st::boxPadding.right());
 	_description->moveToLeft(st::boxPadding.left(), y);
-
 	y += _description->height() + st::boxMediumSkip;
 
-	_boostGroup = std::make_shared<Ui::RadiobuttonGroup>(
-		GetEnhancedInt("net_download_speed_boost"));
-
-	for (int i = 0; i <= 6; i++) {
+	_boostGroup = std::make_shared<Ui::RadiobuttonGroup>(files
+		? int(Media::Streaming::FileDownloadSetting())
+		: GetEnhancedInt("net_download_speed_boost"));
+	const auto last = files ? int(Mode::Extreme) : 6;
+	for (auto i = 0; i <= last; ++i) {
 		const auto button = Ui::CreateChild<Ui::Radiobutton>(
-				this,
-				_boostGroup,
-				i,
-				BoostLabel(i),
-				st::autolockButton);
+			this,
+			_boostGroup,
+			i,
+			files ? FileLabel(Mode(i)) : BoostLabel(i),
+			st::autolockButton);
 		button->moveToLeft(st::boxPadding.left(), y);
 		y += button->heightNoMargins() + st::boxOptionListSkip;
 	}
@@ -148,9 +160,27 @@ QString DownloadBoostBox::BoostLabel(int boost) {
 	}
 }
 
+QString DownloadBoostBox::FileLabel(Media::Streaming::FileDownloadMode mode) {
+	using Mode = Media::Streaming::FileDownloadMode;
+	switch (mode) {
+	case Mode::FollowPlayback: return tr::lng_net_file_follow_playback(tr::now);
+	case Mode::Standard: return tr::lng_net_file_standard(tr::now);
+	case Mode::Balanced: return tr::lng_net_file_balanced(tr::now);
+	case Mode::Fast: return tr::lng_net_file_fast(tr::now);
+	case Mode::Extreme: return tr::lng_net_speed_boost_extreme(tr::now);
+	}
+	Unexpected("Bad file download mode.");
+}
+
 void DownloadBoostBox::save() {
-	const auto changeBoost = [=](Fn<void()> &&close) {
-		SetDownloadBoost(_boostGroup->current());
+	const auto target = _target;
+	const auto value = _boostGroup->current();
+	const auto changeBoost = [=](Fn<void()> &&) {
+		if (target == Target::Files) {
+			SetEnhancedValue(u"net_file_download_boost"_q, value);
+		} else {
+			SetDownloadBoost(value);
+		}
 		EnhancedSettings::Write();
 		Core::Restart();
 	};
@@ -667,8 +697,8 @@ bool DownloadBoostProfilesBox::saveCurrentProfile() {
 		std::pair{0, 30000},
 		std::pair{1, 128},
 		std::pair{1, 256},
-		std::pair{1, 32},
-		std::pair{1, 64},
+		std::pair{1, MTP::kMaxMediaDcCount},
+		std::pair{1, MTP::kMaxMediaDcCount},
 		std::pair{0, 16},
 		std::pair{0, 4096},
 		std::pair{0, 1024},

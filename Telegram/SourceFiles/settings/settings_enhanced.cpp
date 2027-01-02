@@ -1724,6 +1724,19 @@ namespace Settings {
 			Ui::show(Box<NetBoostBox>());
 		});
 
+		const auto fileBoost = trackSearch(
+			AddButtonWithLabel(
+				container,
+				tr::lng_settings_net_file_download_boost(),
+				rpl::single(DownloadBoostBox::FileLabel(
+					Media::Streaming::FileDownloadSetting())),
+				st::settingsButtonNoIcon),
+			u"enhanced/net_file_download_boost"_q);
+		fileBoost->setColorOverride(QColor(255, 0, 0));
+		fileBoost->addClickHandler([] {
+			Ui::show(Box<DownloadBoostBox>(DownloadBoostBox::Target::Files));
+		});
+
 		auto downloadBoostBtn = trackSearch(
 			AddButtonWithLabel(
 				container,
@@ -2089,8 +2102,17 @@ namespace Settings {
 			u"enhanced/net_speed_boost"_q,
 			tr::lng_settings_net_upload_speed_boost(tr::now));
 		addButton(
+			u"enhanced/net_file_download_boost"_q,
+			tr::lng_settings_net_file_download_boost(tr::now),
+			{
+				tr::lng_net_file_download_boost_desc(tr::now),
+				tr::lng_net_file_balanced(tr::now),
+				tr::lng_net_file_fast(tr::now),
+			});
+		addButton(
 			u"enhanced/net_download_speed_boost"_q,
-			tr::lng_settings_net_download_speed_boost(tr::now));
+			tr::lng_settings_net_download_speed_boost(tr::now),
+			{ tr::lng_net_download_speed_boost_desc(tr::now) });
 		addBool(
 			"video_player_prefer_original",
 			tr::lng_settings_video_player_prefer_original(tr::now),
