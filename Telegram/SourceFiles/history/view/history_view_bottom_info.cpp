@@ -1,4 +1,5 @@
 #include "history/view/history_view_bottom_info.h"
+#include "core/chat_options.h"
 
 #include "base/unixtime.h"
 #include "chat_helpers/emoji_interactions.h"
@@ -32,6 +33,12 @@
 
 namespace HistoryView {
 namespace {
+
+QString FormatMessageCount(int count) {
+	return EnhancedSettings::Enabled(EnhancedSettings::ChatOption::Exact)
+		? Lang::FormatCountDecimal(count)
+		: Lang::FormatCountToShort(count).string;
+}
 
 [[nodiscard]] QString SchedulePeriodText(TimeId period) {
 	struct Entry {
@@ -173,13 +180,18 @@ TextState BottomInfo::textState(
 		const auto right = width()
 			- withTicksWidth
 			- ((_data.flags & Data::Flag::Pinned) ? st::historyPinWidth : 0)
+			- ((_data.flags & Data::Flag::Silent) ? st::historySilentWidth : 0)
+			- ((_data.flags & Data::Flag::Ephemeral)
+				? st::historyEphemeralStateWidth
+				: 0)
 			- st::historyViewsSpace
 			- st::historyViewsWidth
+			- forwardsWidth()
 			- viewsWidth;
 		const auto inViews = QRect(
 			right,
 			0,
-			withTicksWidth + st::historyViewsWidth,
+			viewsWidth + st::historyViewsWidth + forwardsWidth(),
 			st::msgDateFont->height
 		).contains(position);
 		if (inViews) {
@@ -339,6 +351,28 @@ void BottomInfo::paint(
 			right,
 			firstLineBottom + st::historyPinTop,
 			outer(right, icon));
+	}
+	if (_forwards) {
+		const auto &icon = inverted
+			? st->historyRepliesInvertedIcon()
+			: stm->historyRepliesIcon;
+		const auto width = _forwards->maxWidth();
+		right -= st::historyViewsSpace + width;
+		_forwards->draw(p, {
+			.position = style::rtlpoint(right, position.y(), outerWidth - width),
+			.availableWidth = width,
+			.palette = context.textPalette,
+			.paused = context.paused,
+		});
+		right -= st::historyViewsWidth;
+		const auto left = style::RightToLeft()
+			? (outer(right, icon) - right - icon.width())
+			: right;
+		p.save();
+		p.translate(left + icon.width(), firstLineBottom + st::historyViewsTop);
+		p.scale(-1., 1.);
+		icon.paint(p, 0, 0, icon.width());
+		p.restore();
 	}
 	if (!_views.isEmpty()) {
 		const auto viewsWidth = _views.maxWidth();
@@ -575,14 +609,33 @@ void BottomInfo::layoutDateText() {
 		helper.context());
 }
 
+int BottomInfo::forwardsWidth() const {
+	return _forwards
+		? (st::historyViewsSpace + _forwards->maxWidth() + st::historyViewsWidth)
+		: 0;
+}
+
 void BottomInfo::layoutViewsText() {
 	if (!_data.views || (_data.flags & Data::Flag::Sending)) {
+		_forwards = nullptr;
 		_views.clear();
 		return;
 	}
+	if (_data.forwardsCount
+		&& EnhancedSettings::Enabled(EnhancedSettings::ChatOption::Forwards)) {
+		if (!_forwards) {
+			_forwards = std::make_unique<Ui::Text::String>();
+		}
+		_forwards->setText(
+			st::msgDateTextStyle,
+			FormatMessageCount(*_data.forwardsCount),
+			Ui::NameTextOptions());
+	} else {
+		_forwards = nullptr;
+	}
 	_views.setText(
 		st::msgDateTextStyle,
-		Lang::FormatCountToShort(std::max(*_data.views, 1)).string,
+		FormatMessageCount(std::max(*_data.views, 1)),
 		Ui::NameTextOptions());
 }
 
@@ -597,7 +650,7 @@ void BottomInfo::layoutRepliesText() {
 	}
 	_replies.setText(
 		st::msgDateTextStyle,
-		Lang::FormatCountToShort(*_data.replies).string,
+		FormatMessageCount(*_data.replies),
 		Ui::NameTextOptions());
 }
 
@@ -621,6 +674,7 @@ QSize BottomInfo::countOptimalSize() {
 	if (!_views.isEmpty()) {
 		width += st::historyViewsSpace
 			+ _views.maxWidth()
+			+ forwardsWidth()
 			+ st::historyViewsWidth;
 	}
 	if (!_replies.isEmpty()) {

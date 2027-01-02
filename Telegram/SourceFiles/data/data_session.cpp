@@ -1,4 +1,6 @@
 #include "data/data_session.h"
+#include "core/chat_options.h"
+#include "data/components/local_chats.h"
 
 #include "api/api_bot.h"
 #include "api/api_chat_participants.h"
@@ -339,6 +341,7 @@ void EnumerateStaticMediaPhotos(
 
 Session::Session(not_null<Main::Session*> session)
 : _session(session)
+, _localChats(std::make_unique<LocalChats>(this))
 , _cache(Core::App().databases().get(
 	_session->local().cachePath(),
 	_session->local().cacheSettings()))
@@ -392,6 +395,22 @@ Session::Session(not_null<Main::Session*> session)
 		}
 	}
 
+	_localChats->start();
+	EnhancedSettings::CounterChanges() | rpl::on_next([=] {
+		auto affected = std::vector<base::weak_ptr<ViewElement>>();
+		for (const auto &[item, views] : _views) {
+			if (item->Has<HistoryMessageViews>()) {
+				for (const auto view : views) {
+					affected.push_back(base::make_weak(view.get()));
+				}
+			}
+		}
+		for (const auto &weak : affected) {
+			if (const auto view = weak.get()) {
+				view->itemDataChanged();
+			}
+		}
+	}, _lifetime);
 	setupMigrationViewer();
 	setupChannelLeavingViewer();
 	setupPeerNameViewer();

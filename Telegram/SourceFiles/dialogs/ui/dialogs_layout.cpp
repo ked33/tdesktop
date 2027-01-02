@@ -178,7 +178,8 @@ int PaintBadges(
 		int top,
 		bool displayPinnedIcon,
 		int pinnedIconTop,
-		bool narrow) {
+		bool narrow,
+		bool localPin = false) {
 	const auto paintIconBadge = [&](
 			const style::ThreeStateIcon &icons,
 			bool muted,
@@ -249,7 +250,7 @@ int PaintBadges(
 		return used - st::dialogsUnreadPadding;
 	} else if (displayPinnedIcon) {
 		const auto &icon = ThreeStateIcon(
-			st::dialogsPinnedIcon,
+			localPin ? st::dialogsLocalPinnedIcon : st::dialogsPinnedIcon,
 			context.active,
 			context.selected);
 		icon.paint(p, right - icon.width(), pinnedIconTop, context.width);
@@ -338,7 +339,8 @@ int PaintWideCounter(
 		BadgesState badgesState,
 		int texttop,
 		int availableWidth,
-		bool displayPinnedIcon) {
+		bool displayPinnedIcon,
+		bool localPin = false) {
 	const auto top = texttop
 		+ st::dialogsTextFont->ascent
 		- st::dialogsUnreadFont->ascent
@@ -351,7 +353,8 @@ int PaintWideCounter(
 		top,
 		displayPinnedIcon,
 		texttop,
-		false);
+		false,
+		localPin);
 	return availableWidth - used;
 }
 
@@ -663,7 +666,7 @@ void PaintRow(
 		// Unlike the Archive folder (fixed on top), a collapsed community is
 		// a movable pinned entry, so it shows the pinned icon when pinned and
 		// without an unread counter, exactly like an ordinary chat.
-		const auto displayPinnedIcon = entry->isPinnedDialog(context.filter)
+		const auto displayPinnedIcon = entry->showsPinnedIcon(context.filter)
 			&& (context.filter || !entry->fixedOnTopIndex());
 		const auto availableWidth = PaintWideCounter(
 			p,
@@ -671,7 +674,8 @@ void PaintRow(
 			badgesState,
 			texttop,
 			namewidth,
-			displayPinnedIcon);
+			displayPinnedIcon,
+			displayPinnedIcon && entry->localPinIndex(context.filter));
 		const auto rect = QRect(
 			nameleft,
 			texttop,
@@ -711,10 +715,12 @@ void PaintRow(
 		auto availableWidth = namewidth;
 		if (const auto used = PaintRightButton(p, context)) {
 			availableWidth -= used;
-		} else if (entry->isPinnedDialog(context.filter)
+		} else if (entry->showsPinnedIcon(context.filter)
 			&& (context.filter || !entry->fixedOnTopIndex())) {
 			auto &icon = ThreeStateIcon(
-				st::dialogsPinnedIcon,
+				entry->localPinIndex(context.filter)
+					? st::dialogsLocalPinnedIcon
+					: st::dialogsPinnedIcon,
 				context.active,
 				context.selected);
 			icon.paint(
@@ -813,10 +819,12 @@ void PaintRow(
 		auto availableWidth = namewidth;
 		if (const auto used = PaintRightButton(p, context)) {
 			availableWidth -= used;
-		} else if (entry->isPinnedDialog(context.filter)
+		} else if (entry->showsPinnedIcon(context.filter)
 			&& (context.filter || !entry->fixedOnTopIndex())) {
 			auto &icon = ThreeStateIcon(
-				st::dialogsPinnedIcon,
+				entry->localPinIndex(context.filter)
+					? st::dialogsLocalPinnedIcon
+					: st::dialogsPinnedIcon,
 				context.active,
 				context.selected);
 			icon.paint(p, context.width - context.st->padding.right() - icon.width(), texttop, context.width);
@@ -858,10 +866,12 @@ void PaintRow(
 		if (hintDateShown) {
 			PaintDialogDate(p, entry, fakeRow, date, rectForName, context);
 		}
-		if (entry->isPinnedDialog(context.filter)
+		if (entry->showsPinnedIcon(context.filter)
 			&& (context.filter || !entry->fixedOnTopIndex())) {
 			auto &icon = ThreeStateIcon(
-				st::dialogsPinnedIcon,
+				entry->localPinIndex(context.filter)
+					? st::dialogsLocalPinnedIcon
+					: st::dialogsPinnedIcon,
 				context.active,
 				context.selected);
 			icon.paint(
@@ -1297,7 +1307,7 @@ void RowPainter::Paint(
 		return std::max({ itemDate, draftDate, hintDate });
 	}();
 	const auto displayPinnedIcon = badgesState.empty()
-		&& entry->isPinnedDialog(context.filter)
+		&& entry->showsPinnedIcon(context.filter)
 		&& (context.filter || !entry->fixedOnTopIndex());
 
 	const auto from = history
@@ -1332,7 +1342,8 @@ void RowPainter::Paint(
 			badgesState,
 			texttop,
 			namewidth,
-			displayPinnedIcon);
+			displayPinnedIcon,
+			displayPinnedIcon && entry->localPinIndex(context.filter));
 		const auto &color = context.active
 			? st::dialogsTextFgServiceActive
 			: context.selected
@@ -1468,7 +1479,8 @@ void RowPainter::Paint(
 			badgesState,
 			texttop,
 			namewidth,
-			displayPinnedIcon);
+			displayPinnedIcon,
+			displayPinnedIcon && entry->localPinIndex(context.filter));
 
 		const auto itemRect = QRect(
 			nameleft,

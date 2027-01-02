@@ -761,6 +761,8 @@ PRIVATE
     core/base_integration.h
     core/changelogs.cpp
     core/changelogs.h
+    core/chat_options.cpp
+    core/chat_options.h
     core/click_handler_types.cpp
     core/click_handler_types.h
     core/core_cloud_password.cpp
@@ -850,6 +852,8 @@ PRIVATE
     data/components/factchecks.h
     data/components/gift_auctions.cpp
     data/components/gift_auctions.h
+    data/components/local_chats.cpp
+    data/components/local_chats.h
     data/components/location_pickers.cpp
     data/components/location_pickers.h
     data/components/passkeys.cpp
@@ -1474,6 +1478,8 @@ PRIVATE
     history/view/history_view_self_forwards_tagger.h
     history/view/history_view_send_action.cpp
     history/view/history_view_send_action.h
+    history/view/history_view_sender_online.cpp
+    history/view/history_view_sender_online.h
     history/view/history_view_selection_modifier.cpp
     history/view/history_view_selection_modifier.h
     history/view/history_view_service_message.cpp
@@ -2342,6 +2348,10 @@ PRIVATE
     settings/settings_faq_suggestions.h
     settings/settings_builder.cpp
     settings/settings_builder.h
+    settings/settings_chat_cleanup.cpp
+    settings/settings_chat_cleanup.h
+    settings/settings_chat_options.cpp
+    settings/settings_chat_options.h
     settings/sections/settings_notification_accounts.cpp
     settings/sections/settings_notification_accounts.h
     settings/sections/settings_notifications.cpp

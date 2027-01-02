@@ -435,6 +435,11 @@ dialogsPinnedIcon: ThreeStateIcon {
 	over: icon {{ "dialogs/dialogs_pinned", dialogsUnreadBgMutedOver }};
 	active: icon {{ "dialogs/dialogs_pinned", dialogsUnreadBgMutedActive }};
 }
+dialogsLocalPinnedIcon: ThreeStateIcon {
+	icon: icon {{ "dialogs/dialogs_local_pinned", dialogsUnreadBgMuted }};
+	over: icon {{ "dialogs/dialogs_local_pinned", dialogsUnreadBgMutedOver }};
+	active: icon {{ "dialogs/dialogs_local_pinned", dialogsUnreadBgMutedActive }};
+}
 dialogsVerifiedColors: VerifiedBadge {
 	height: 20px;
 	color: dialogsVerifiedIconBg;

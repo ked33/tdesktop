@@ -1,4 +1,5 @@
 #include "history/view/history_view_chat_section.h"
+#include "data/components/local_chats.h"
 
 #include "api/api_bot.h"
 #include "api/api_chat_participants.h"
@@ -246,6 +247,14 @@ void ChatMemento::setFromHistory(not_null<History*> history) {
 	if (scrollTopState) {
 		_list.setAroundPosition(scrollTopState->item);
 		_list.setScrollTopState(*scrollTopState);
+	} else if (const auto saved = history->owner().localChats().restore(history)
+		; saved.msg) {
+		const auto item = Data::MessagePosition{
+			.fullId = FullMsgId(saved.peer, saved.msg),
+			.date = saved.date,
+		};
+		_list.setAroundPosition(item);
+		_list.setScrollTopState({ .item = item, .shift = saved.shift });
 	} else if (history->session().supportMode()
 		|| !history->trackUnreadMessages()) {
 		_list.setAroundPosition(Data::MaxMessagePosition);
@@ -1176,6 +1185,7 @@ ChatWidget::~ChatWidget() {
 		auto state = ListMemento();
 		_inner->saveState(&state);
 		saveHistoryScrollState(state);
+		_history->owner().localChats().flush();
 	}
 	if (const auto reserved = base::take(_creatingBotTopic).get()) {
 		if (reserved->creating()) {
@@ -4565,6 +4575,15 @@ void ChatWidget::saveHistoryScrollState(const ListMemento &state) {
 	const auto atBottom = (_scroll->scrollTop() >= _scroll->scrollTopMax())
 		&& _inner->loadedAtBottomKnown()
 		&& _inner->loadedAtBottom();
+	if (atBottom) {
+		_history->owner().localChats().remember(_history, MsgId());
+	} else if (scrollTopState.item.fullId.peer == _history->peer->id) {
+		_history->owner().localChats().remember(
+			_history,
+			scrollTopState.item.fullId.msg,
+			scrollTopState.item.date,
+			scrollTopState.shift);
+	}
 	if (atBottom || !scrollTopState.item) {
 		_history->forgetScrollState();
 		if (migrated) {

@@ -1,4 +1,5 @@
 #include "core/enhanced_settings.h"
+#include "core/chat_options.h"
 
 #include <QtCore/QSaveFile>
 #include "core/message_folding.h"
@@ -957,6 +958,7 @@ namespace EnhancedSettings {
 				WriteDefaultCustomFile();
 			}
 			FillMissingDefaults();
+			ReloadChatOptions();
 			MessageFolding::Reload();
 		}
 
@@ -1240,6 +1242,7 @@ namespace EnhancedSettings {
 		settings.insert(qsl("shortcut_selected_quick_copy"), "");
 		settings.insert(qsl("shortcut_selected_merge_forward"), "");
 		settings.insert(qsl("shortcut_selected_merge_album"), "");
+		ExportChatOptions(settings, true);
 		settings.insert(u"channel_feed"_q, false);
 		settings.insert(u"channel_feed_categories"_q, false);
 		settings.insert(u"show_recent_chats_button"_q, true);
@@ -1283,6 +1286,7 @@ namespace EnhancedSettings {
 
 	QJsonObject CurrentSettingsObject() {
 		auto settings = QJsonObject();
+		ExportChatOptions(settings, false);
 		const auto previewLimits = MediaPreviewDownloadLimits();
 		settings.insert(
 			u"media_preview_concurrent_requests"_q,
@@ -1715,6 +1719,7 @@ namespace EnhancedSettings {
 		if (navigationLogsBefore != navigationLogs) {
 			NotifyMediaNavigationDiagnosticLogsChanged(navigationLogs);
 		}
+		ReloadChatOptions();
 		MessageFolding::Reload();
 		ChannelFeedEvents().fire({});
 		RecentChatsButtonEvents().fire_copy(

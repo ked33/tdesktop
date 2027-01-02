@@ -1,4 +1,6 @@
 #include "history/history_inner_widget.h"
+#include "history/view/history_view_sender_online.h"
+#include "data/components/local_chats.h"
 
 #include "api/api_attached_stickers.h"
 #include "api/api_common.h"
@@ -534,6 +536,17 @@ HistoryInner::HistoryInner(
 		}
 	}, lifetime());
 
+	HistoryView::SenderOnline::Bind(_senderOnline, this, &session(), [=](PeerData *peer) {
+		if (!isVisible() || (peer && !_userpics.contains(peer))) {
+			return;
+		}
+		enumerateUserpics([&](not_null<Element*> view, int top) {
+			if (!peer || view->data()->displayFrom() == peer) {
+				HistoryView::SenderOnline::Repaint(this, top, width());
+			}
+			return true;
+		});
+	});
 	session().data().itemDataChanges(
 	) | rpl::on_next([=](not_null<HistoryItem*> item) {
 		if (const auto view = viewByItem(item)) {
@@ -1944,6 +1957,9 @@ void HistoryInner::paintEvent(QPaintEvent *e) {
 					width(),
 					st::msgPhotoSize,
 					context.paused);
+				if (_senderOnline) {
+					_senderOnline->paint(p, from, userpicTop, width());
+				}
 			} else if (const auto info = item->displayHiddenSenderInfo()) {
 				if (info->customUserpic.empty()) {
 					info->emptyUserpic.paintCircle(
@@ -5547,6 +5563,8 @@ void HistoryInner::visibleAreaUpdated(int top, int bottom) {
 			}
 		}
 	}
+	_history->owner().localChats().rememberScrollTop(
+		_history, bottom >= _historyMarginTop + historyHeight() + _historyMarginBottom);
 	Test::VideoScrollHistory("anchor-updated", this);
 	if (scrolledUp) {
 		_scrollDateAfterDayCrossing = false;
@@ -5847,6 +5865,7 @@ void HistoryInner::setupThanosEffect() {
 }
 
 HistoryInner::~HistoryInner() {
+	_history->owner().localChats().flush();
 	Test::VideoScrollDetach(this);
 	if (_overlayHost) {
 		_overlayHost->hide();

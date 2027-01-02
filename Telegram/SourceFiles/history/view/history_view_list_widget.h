@@ -98,6 +98,7 @@ class ElementOverlayHost;
 class EmojiInteractions;
 class TranslateTracker;
 class ReadMetricsTracker;
+class SenderOnline;
 enum class CursorState : char;
 enum class PointState : char;
 enum class Context : char;
@@ -1129,6 +1130,7 @@ private:
 	int _itemsRevealHeight = 0;
 	rpl::event_stream<> _itemsRevealHeightChanges;
 	base::flat_set<not_null<const HistoryItem*>> _animatedStickersPlayed;
+	std::unique_ptr<HistoryView::SenderOnline> _senderOnline;
 	base::flat_map<not_null<PeerData*>, Ui::PeerUserpicView> _userpics;
 	base::flat_map<not_null<PeerData*>, Ui::PeerUserpicView> _userpicsCache;
 	base::flat_map<MsgId, Ui::PeerUserpicView> _hiddenSenderUserpics;

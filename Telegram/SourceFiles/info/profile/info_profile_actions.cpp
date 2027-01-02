@@ -1,4 +1,6 @@
 #include "info/profile/info_profile_actions.h"
+#include "core/chat_options.h"
+#include "ui/image/image_location.h"
 
 #include "api/api_blocked_peers.h"
 #include "api/api_chat_participants.h"
@@ -2088,6 +2090,26 @@ BlockPart DetailsFiller::makeInfo() {
 			setupAboutContextMenu(about.text, AboutWithAdvancedValue(_peer));
 			SetupAboutPeerIdDrag(about.text, _peer);
 		}
+	}
+	if (!_topic) {
+		auto dc = EnhancedSettings::ChatOptionValue(
+			EnhancedSettings::ChatOption::ProfileDc
+		) | rpl::map([peer = _peer](bool enabled) -> rpl::producer<TextWithEntities> {
+			if (!enabled) {
+				return rpl::single(TextWithEntities());
+			}
+			return peer->session().changes().peerFlagsValue(
+				peer, Data::PeerUpdate::Flag::Photo
+			) | rpl::map([=] {
+				const auto location = peer->userpicLocation();
+				const auto file = std::get_if<StorageFileLocation>(
+					&location.file().data);
+				return (file && file->dcId() > 0)
+					? TextWithEntities{ u"DC %1"_q.arg(file->dcId()) }
+					: TextWithEntities();
+			});
+		}) | rpl::flatten_latest();
+		addInfoOneLine(tr::lng_profile_photo_dc(), std::move(dc), QString());
 	}
 	raw->toggleOn(tracker.atLeastOneShownValue());
 	raw->finishAnimating();

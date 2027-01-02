@@ -56,6 +56,7 @@ class SendActionManager;
 class Reactions;
 class EmojiStatuses;
 class ForumIcons;
+class LocalChats;
 class AiComposeTones;
 class ChatFilters;
 class CloudThemes;
@@ -179,6 +180,9 @@ public:
 		return *_session;
 	}
 
+	[[nodiscard]] LocalChats &localChats() const {
+		return *_localChats;
+	}
 	[[nodiscard]] Groups &groups() {
 		return _groups;
 	}
@@ -1237,6 +1241,7 @@ private:
 
 	const not_null<Main::Session*> _session;
 
+	const std::unique_ptr<LocalChats> _localChats;
 	Storage::DatabasePointer _cache;
 	Storage::DatabasePointer _bigFileCache;
 

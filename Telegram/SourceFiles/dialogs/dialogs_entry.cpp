@@ -1,4 +1,7 @@
 #include "dialogs/dialogs_entry.h"
+#include "core/chat_options.h"
+#include "data/components/local_chats.h"
+#include "data/data_peer.h"
 
 #include "base/options.h"
 #include "base/unixtime.h"
@@ -197,6 +200,11 @@ void Entry::cachePinnedIndex(FilterId filterId, int index) {
 	} else {
 		i->second = index;
 	}
+	if (!filterId && !was && index) {
+		if (const auto history = asHistory()) {
+			owner().localChats().unpin(history->peer->id);
+		}
+	}
 	pinnedIndexChanged(filterId, was, index);
 }
 
@@ -239,9 +247,23 @@ int Entry::lookupPinnedIndex(FilterId filterId) const {
 	return 0;
 }
 
+int Entry::localPinIndex(FilterId filterId) const {
+	if (filterId
+		|| !EnhancedSettings::Enabled(EnhancedSettings::ChatOption::LocalPins)
+		|| isPinnedDialog(filterId)) {
+		return 0;
+	}
+	const auto history = asHistory();
+	return history ? owner().localChats().pinIndex(history->peer->id) : 0;
+}
+
 uint64 Entry::computeSortPosition(FilterId filterId) const {
 	const auto index = lookupPinnedIndex(filterId);
-	return index ? PinnedDialogPos(index) : _sortKeyByDate;
+	if (index) {
+		return PinnedDialogPos(index);
+	}
+	const auto local = _sortKeyByDate ? localPinIndex(filterId) : 0;
+	return local ? (0xFFFFFFFE00000100ULL - local) : _sortKeyByDate;
 }
 
 bool Entry::hasUnreadUnmutedForSort() const {

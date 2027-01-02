@@ -1,4 +1,5 @@
 #include "history/history_widget.h"
+#include "data/components/local_chats.h"
 
 #include "api/api_bot.h"
 #include "api/api_chat_participants.h"
@@ -3951,6 +3952,15 @@ void HistoryWidget::showHistory(
 			_migrated->clear(History::ClearType::Unload);
 		}
 		_history->setFakeUnreadWhileOpened(true);
+		_restoreScrollShift.reset();
+		if (_showAtMsgId == ShowAtUnreadMsgId) {
+			const auto saved = _history->owner().localChats().restore(_history);
+			if (saved.msg) {
+				_showAtMsgId = saved.msg;
+				_restoreScrollShift = saved.shift;
+				_showAtMsgParams.silentMissingMessage = true;
+			}
+		}
 
 		if (_showAtMsgId == ShowForChooseMessagesMsgId) {
 			_showAtMsgId = ShowAtUnreadMsgId;
@@ -7138,6 +7148,7 @@ void HistoryWidget::setMsgId(
 		MsgId showAtMsgId,
 		const Window::SectionShow &params) {
 	_showAtMsgParams = params;
+	_restoreScrollShift.reset();
 	if (_showAtMsgId != showAtMsgId) {
 		_showAtMsgId = showAtMsgId;
 		if (_history) {
@@ -9353,6 +9364,10 @@ int HistoryWidget::countInitialScrollTop() {
 			|| IsServerMsgId(-_showAtMsgId))) {
 		const auto item = getItemFromHistoryOrMigrated(_showAtMsgId);
 		const auto itemTop = _list->itemTop(item);
+		if (const auto shift = base::take(_restoreScrollShift)
+			; shift && itemTop >= 0) {
+			return itemTop + *shift;
+		}
 		if (itemTop < 0) {
 			if (_showAtMsgParams.silentMissingMessage) {
 				const auto id = _showAtMsgId;

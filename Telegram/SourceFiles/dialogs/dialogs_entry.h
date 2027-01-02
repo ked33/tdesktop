@@ -119,6 +119,13 @@ public:
 	[[nodiscard]] bool isPinnedDialog(FilterId filterId) const {
 		return lookupPinnedIndex(filterId) != 0;
 	}
+	[[nodiscard]] bool isPinnedInAnyList() const {
+		return !_pinnedIndex.empty();
+	}
+	[[nodiscard]] int localPinIndex(FilterId filterId) const;
+	[[nodiscard]] bool showsPinnedIcon(FilterId filterId) const {
+		return isPinnedDialog(filterId) || localPinIndex(filterId);
+	}
 	void cachePinnedIndex(FilterId filterId, int index);
 	[[nodiscard]] uint64 sortKeyInChatList(FilterId filterId) const {
 		return filterId

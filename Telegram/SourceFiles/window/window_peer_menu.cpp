@@ -1,4 +1,5 @@
 #include "window/window_peer_menu.h"
+#include "data/components/local_chats.h"
 
 #include "api/api_blocked_peers.h"
 #include "api/api_chat_filters.h"
@@ -584,6 +585,14 @@ bool PinnedLimitReached(
 		owner->setChatPinned(wasted, FilterId(), false);
 		owner->setChatPinned(history, FilterId(), true);
 		history->session().api().savePinnedOrder(folder);
+	} else if (owner->localChats().canPin(history)) {
+		const auto added = owner->localChats().pin(history->peer->id);
+		controller->showToast(added
+			? tr::lng_local_pin_done(tr::now)
+			: tr::lng_local_pin_limit(tr::now));
+		if (added) {
+			controller->content()->dialogsToUp();
+		}
 	} else if (folder) {
 		controller->show(Box(FolderPinsLimitBox, &history->session()));
 	} else {
@@ -613,6 +622,13 @@ void TogglePinnedThread(
 		return;
 	}
 	const auto owner = &entry->owner();
+	if (entry->localPinIndex(FilterId())) {
+		owner->localChats().unpin(entry->asHistory()->peer->id);
+		if (onToggled) {
+			onToggled();
+		}
+		return;
+	}
 	const auto isPinned = !entry->isPinnedDialog(FilterId());
 	if (isPinned && PinnedLimitReached(controller, entry)) {
 		return;
@@ -743,6 +759,9 @@ void Filler::addTogglePin() {
 		return;
 	}
 	const auto pinText = [=] {
+		if (entry->localPinIndex(filterId)) {
+			return tr::lng_local_unpin(tr::now);
+		}
 		return entry->isPinnedDialog(filterId)
 			? tr::lng_context_unpin_from_top(tr::now)
 			: tr::lng_context_pin_to_top(tr::now);
@@ -756,7 +775,7 @@ void Filler::addTogglePin() {
 	_addAction(
 		pinText(),
 		pinToggle,
-		(entry->isPinnedDialog(filterId)
+		(entry->showsPinnedIcon(filterId)
 			? &st::menuIconUnpin
 			: &st::menuIconPin));
 }

@@ -1,4 +1,5 @@
 #include <base/timer_rpl.h>
+#include "settings/settings_chat_options.h"
 #include <base/platform/base_platform_info.h>
 #include <ui/toast/toast.h>
 #include <mainwindow.h>
@@ -111,6 +112,7 @@ namespace Settings {
 		trackSearch(
 			AddSubsectionTitle(container, tr::lng_enhanced_group_appearance()),
 			u"enhanced/section_other"_q);
+		setupChatOptions(container);
 
 		trackSearch(
 			AddButtonWithIcon(
@@ -2047,6 +2049,7 @@ namespace Settings {
 	}
 
 	void FillEnhancedSearch(Builder::SectionBuilder &builder) {
+		AddChatOptionsSearch(builder);
 		const auto addButton = [&](
 				const QString &id,
 				const QString &title,

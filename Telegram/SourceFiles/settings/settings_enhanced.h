@@ -23,6 +23,7 @@ namespace Settings {
 		void setupAppearance(
 			not_null<Window::SessionController*> controller,
 			not_null<Ui::VerticalLayout*> container);
+		void setupChatOptions(not_null<Ui::VerticalLayout*> container);
 		void setupMessages(
 			not_null<Window::SessionController*> controller,
 			not_null<Ui::VerticalLayout*> container);

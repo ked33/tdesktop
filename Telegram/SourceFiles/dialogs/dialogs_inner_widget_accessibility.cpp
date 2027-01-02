@@ -231,7 +231,7 @@ QString RowAccessibilityName(
 		parts << tr::lng_notification_exceptions_muted(tr::now);
 	}
 
-	if (row->entry()->isPinnedDialog(filterId)) {
+	if (row->entry()->showsPinnedIcon(filterId)) {
 		parts << tr::lng_sr_chat_pinned(tr::now);
 	}
 
@@ -382,7 +382,7 @@ QString SubItemValue(
 		}
 		return {};
 	case SubItem::Pinned:
-		if (row->entry()->isPinnedDialog(filterId)) {
+		if (row->entry()->showsPinnedIcon(filterId)) {
 			return tr::lng_sr_chat_pinned(tr::now);
 		}
 		return {};

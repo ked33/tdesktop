@@ -921,6 +921,7 @@ private:
 	bool _canSendMessages = false;
 	bool _canSendTexts = false;
 	MsgId _showAtMsgId = ShowAtUnreadMsgId;
+	std::optional<int> _restoreScrollShift;
 	base::flat_set<MsgId> _topicsRequested;
 	Window::SectionShow _showAtMsgParams;
 	bool _showAndMaybeSendStart = false;

@@ -47,6 +47,7 @@ class Element;
 class GramReadLine;
 class TranslateTracker;
 class ReadMetricsTracker;
+class SenderOnline;
 struct PinnedId;
 struct SelectedQuote;
 class AboutView;
@@ -691,6 +692,7 @@ private:
 	bool _removeFromUserpics = false;
 
 	base::flat_set<not_null<const HistoryItem*>> _animatedStickersPlayed;
+	std::unique_ptr<HistoryView::SenderOnline> _senderOnline;
 	base::flat_map<not_null<PeerData*>, Ui::PeerUserpicView> _userpics;
 	base::flat_map<not_null<PeerData*>, Ui::PeerUserpicView> _userpicsCache;
 	base::flat_map<MsgId, Ui::PeerUserpicView> _hiddenSenderUserpics;

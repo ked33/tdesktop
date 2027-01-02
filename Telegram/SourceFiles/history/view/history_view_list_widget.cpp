@@ -1,4 +1,5 @@
 #include "history/view/history_view_list_widget.h"
+#include "history/view/history_view_sender_online.h"
 
 #include "api/api_merge_album.h"
 #include "api/api_selected_action.h"
@@ -746,6 +747,17 @@ ListWidget::ListWidget(
 			}
 		}
 	}, lifetime());
+	HistoryView::SenderOnline::Bind(_senderOnline, this, _session, [=](PeerData *peer) {
+		if (!isVisible() || (peer && !_userpics.contains(peer))) {
+			return;
+		}
+		enumerateUserpics([&](not_null<Element*> view, int top) {
+			if (!peer || view->displayFrom() == peer) {
+				HistoryView::SenderOnline::Repaint(this, top, view->width());
+			}
+			return true;
+		});
+	});
 	_session->data().itemDataChanges(
 	) | rpl::on_next([=](not_null<HistoryItem*> item) {
 		if (const auto view = viewForItem(item)) {
@@ -4423,6 +4435,9 @@ void ListWidget::paintUserpics(
 					view->width(),
 					st::msgPhotoSize,
 					context.paused);
+				if (_senderOnline) {
+					_senderOnline->paint(p, from, userpicTop, view->width());
+				}
 			} else if (const auto info = item->displayHiddenSenderInfo()) {
 				if (info->customUserpic.empty()) {
 					info->emptyUserpic.paintCircle(
